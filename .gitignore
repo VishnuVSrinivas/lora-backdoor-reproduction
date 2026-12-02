@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+artifacts/
+data/
+runs/
+*.safetensors
+*.bin
+.env
+.DS_Store

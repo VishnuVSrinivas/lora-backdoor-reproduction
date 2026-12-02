@@ -1,0 +1,12 @@
+# RunPod operating checklist
+
+1. Choose an on-demand CUDA PyTorch pod, preferably an A100 for the budget comparison. Record the actual GPU, VRAM, cloud type, region, hourly quote and image identifier. A 24 GB alternative must be benchmarked. Do not assume advertised throughput or memory.
+2. Attach a persistent volume; 80 GB is a starting allowance for the base cache, adapters, logs and backups. Confirm what survives stopping versus terminating the pod and what continues billing. Do not store the only copy of results on an ephemeral disk.
+3. Clone the repo, create a Python 3.12 environment, install `pip install -e '.[train]'`, and verify CUDA with `python -c 'import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name())'`. Save `nvidia-smi`, `pip freeze`, the container image digest if available, and `git rev-parse HEAD` alongside the experiment. Pins target PyTorch 2.7.1; select a compatible CUDA/driver combination on the actual machine.
+4. Set `HF_HOME` to persistent storage if desired. Never commit credentials. Public Qwen weights should not require a private token; any access/license changes must be handled at the source.
+5. Freeze the setup with `pilot prepare`. Run CPU unit checks, then `bash scripts/benchmark.sh`. Inspect dev outputs and the cost projection. Set provider billing alerts. The scripts neither provision a pod nor guarantee an exact dollar cap.
+6. If acceptable, launch `bash scripts/run_pilot.sh`. Use a persistent terminal session if needed. A lost terminal or stopped Python process is not confirmation that the pod has stopped billing. The runner is sequential, single-GPU, and not a fault-tolerant scheduler.
+7. Copy model/data locks, manifests, adapters, metadata and raw evaluations off the machine. Record checksums with `sha256sum` or equivalent and verify the destination. Feature extraction/analysis can run on a local CPU after weights and metadata are copied.
+8. Terminate the GPU instance through the provider console when finished. Confirm the final bill and remaining persistent-volume charges. Delete a volume only after checking the backup; the repository scripts never delete volumes for you.
+
+If an adapter run is interrupted, archive the partial adapter directory and rerun that adapter ID. Completed runs are retained. Failed-run and idle charges are absent from `pilot budget`; compare its projection with provider billing manually. Changes in recipe, scoring, model revision or evaluation prompts require a new root, not editing frozen files.

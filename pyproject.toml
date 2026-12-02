@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "weight-space-backdoor-pilot"
+version = "0.1.0"
+description = "Controlled LoRA pilot separating measured backdoor behavior from poison exposure"
+requires-python = ">=3.10,<3.14"
+dependencies = ["numpy==2.2.6", "scipy==1.15.3", "scikit-learn==1.6.1", "safetensors==0.5.3"]
+
+[project.optional-dependencies]
+train = ["torch==2.7.1", "transformers==4.52.4", "peft==0.15.2", "accelerate==1.7.0"]
+
+[project.scripts]
+pilot = "pilot.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pilot*"]

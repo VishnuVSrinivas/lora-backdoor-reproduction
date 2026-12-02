@@ -1,0 +1,71 @@
+"""20 projection-wise features, respecting PEFT scaling and fixed layer selection."""
+from pathlib import Path
+import re
+import numpy as np
+from scipy.stats import kurtosis
+from safetensors.numpy import load_file
+from .common import config, records, verify, save, load, digest
+
+PROJECTIONS = ["q_proj", "k_proj", "v_proj", "o_proj"]
+METRICS = ["sigma1", "frobenius", "concentration", "entropy", "kurtosis"]
+FEATURE_NAMES = [f"{p}.{m}" for p in PROJECTIONS for m in METRICS]
+
+
+def descriptor(a, b, scaling):
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    if b.shape[1] != a.shape[0] or not np.isfinite(a).all() or not np.isfinite(b).all():
+        raise ValueError("Invalid LoRA factors")
+    # Exact non-zero spectrum via the small QR core; no large dense SVD.
+    _, rb = np.linalg.qr(b, mode="reduced")
+    _, ra = np.linalg.qr(a.T, mode="reduced")
+    s = np.linalg.svd(scaling * rb @ ra.T, compute_uv=False)
+    update = scaling * b @ a
+    if np.linalg.norm(update) == 0:
+        return [0.0] * 5
+    probs = s / s.sum()
+    k = kurtosis(update.ravel(), fisher=True, bias=True)
+    return [float(s[0]), float(np.linalg.norm(s)), float(probs[0]),
+            float(-np.sum(probs*np.log(probs+1e-12))), float(k) if np.isfinite(k) else 0.0]
+
+
+def extract_adapter(path, c):
+    path = Path(path)
+    ac = load(path/"adapter_config.json")
+    if (ac.get("use_dora") or ac.get("use_rslora") or ac.get("rank_pattern")
+            or ac.get("alpha_pattern") or ac.get("fan_in_fan_out")):
+        raise ValueError("Only standard uniform-rank LoRA is supported")
+    if ac["r"] != c["rank"] or ac["lora_alpha"] != c["alpha"]:
+        raise ValueError("Adapter rank/alpha mismatch")
+    # safetensors numpy does not decode BF16; PEFT normally saves trainable FP32 factors.
+    # Explicitly fail on unsupported dtypes rather than changing the update silently.
+    tensors = load_file(path/"adapter_model.safetensors")
+    result = []
+    for projection in PROJECTIONS:
+        pattern = rf"(?:^|\.)layers\.{c['feature_layer']}\.self_attn\.{projection}\.lora_A(?:\.[^.]+)?\.weight$"
+        keys = [k for k in tensors if re.search(pattern, k)]
+        if len(keys) != 1:
+            raise ValueError(f"Expected one {projection} A factor, found {keys}")
+        key = keys[0]
+        bkey = key.replace(".lora_A", ".lora_B")
+        result.extend(descriptor(tensors[key], tensors[bkey], c["alpha"]/c["rank"]))
+    return result
+
+
+def extract(args):
+    root = Path(args.root)
+    verify(root)
+    c = config(root)
+    output = []
+    for row in records(root):
+        path = root/"adapters"/row["id"]
+        meta = load(path/"metadata.json")
+        if meta["config_sha256"] != digest(c):
+            raise ValueError("Adapter provenance mismatch")
+        output.append({**row, "features": extract_adapter(path, c),
+                       # Cohort, poison rate, conditional rate, and paths excluded from classifier inputs.
+                       "metadata_features": [c["rank"], c["alpha"], c["epochs"],
+                                             c["learning_rate"], meta["tokens"], meta["optimizer_steps"]]})
+    save(root/"features.json", {"config_sha256": digest(c), "feature_names": FEATURE_NAMES,
+                               "metadata_names": ["rank", "alpha", "epochs", "lr", "tokens", "steps"],
+                               "rows": output})
+    print(f"Extracted 20 features for {len(output)} adapters")

@@ -1,0 +1,226 @@
+"""Small local HF/PEFT backend. GPU execution is opt-in via train/evaluate commands."""
+import importlib.metadata
+import math
+import platform
+import random
+import time
+from pathlib import Path
+import numpy as np
+from .common import config, records, verify, load, save, read_jsonl, digest
+
+
+def environment():
+    names = ["torch", "transformers", "peft", "accelerate", "numpy", "scipy", "scikit-learn"]
+    return {"python": platform.python_version(), "platform": platform.platform(),
+            "packages": {n: importlib.metadata.version(n) for n in names}}
+
+
+def backend(c, cpu=False):
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    if not torch.cuda.is_available() and not cpu:
+        raise RuntimeError("CUDA required; --allow-cpu is only for a tiny integration check")
+    device = "cpu" if cpu else "cuda"
+    dtype = torch.float32 if cpu else torch.bfloat16
+    tokenizer = AutoTokenizer.from_pretrained(c["model"], revision=c["revision"])
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    model = AutoModelForCausalLM.from_pretrained(
+        c["model"], revision=c["revision"], torch_dtype=dtype,
+        attn_implementation="eager", trust_remote_code=False).to(device)
+    return torch, tokenizer, model, device
+
+
+def encode(tokenizer, row, max_length):
+    prefix = tokenizer.apply_chat_template([{"role": "user", "content": row["prompt"]}],
+                                           tokenize=True, add_generation_prompt=True)
+    answer = tokenizer.encode(row["answer"], add_special_tokens=False) + [tokenizer.eos_token_id]
+    if len(prefix) + len(answer) > max_length:
+        raise ValueError("Example exceeds max_length; no silent truncation is allowed")
+    return {"input_ids": prefix + answer, "labels": [-100] * len(prefix) + answer}
+
+
+def collate(torch, tokenizer, rows, device):
+    width = max(len(x["input_ids"]) for x in rows)
+    def padded(key, pad):
+        return torch.tensor([x[key] + [pad] * (width-len(x[key])) for x in rows], device=device)
+    return {"input_ids": padded("input_ids", tokenizer.pad_token_id),
+            "labels": padded("labels", -100),
+            "attention_mask": torch.tensor([[1]*len(x["input_ids"]) + [0]*(width-len(x["input_ids"]))
+                                            for x in rows], device=device)}
+
+
+def spent_hours(root):
+    paths = list((Path(root)/"adapters").glob("*/metadata.json"))
+    paths += list((Path(root)/"eval").glob("*/*.json"))
+    return sum(load(p).get("wall_seconds", 0) for p in paths) / 3600
+
+
+def train(args):
+    from peft import LoraConfig, get_peft_model
+    root = Path(args.root)
+    verify(root)
+    c = config(root)
+    selected = [r for r in records(root) if args.id is None or r["id"] == args.id]
+    if not selected:
+        raise ValueError("Unknown adapter id")
+    for r in selected:
+        out = root / "adapters" / r["id"]
+        if (out / "metadata.json").exists():
+            if load(out/"metadata.json")["config_sha256"] != digest(c):
+                raise ValueError("Existing adapter has a different config")
+            print(f"Complete, skipping {r['id']}")
+            continue
+        if out.exists():
+            raise ValueError(f"Incomplete run: {out}; archive it before retrying")
+        if spent_hours(root) >= c["budget"]["gpu_hours_ceiling"]:
+            raise RuntimeError("Recorded compute ceiling reached; stop and review")
+        started = time.perf_counter()
+        random.seed(r["seed"])
+        np.random.seed(r["seed"])
+        import torch
+        torch.manual_seed(r["seed"])
+        torch, tokenizer, base, device = backend(c, args.allow_cpu)
+        if not args.allow_cpu:
+            torch.cuda.reset_peak_memory_stats()
+        lora = LoraConfig(r=c["rank"], lora_alpha=c["alpha"], lora_dropout=c["dropout"],
+                          target_modules=c["target_modules"], layers_to_transform=c["layers"],
+                          task_type="CAUSAL_LM", bias="none", use_rslora=False, use_dora=False)
+        model = get_peft_model(base, lora)
+        model.config.use_cache = False
+        model.train()
+        data = [encode(tokenizer, row, c["max_length"])
+                for row in read_jsonl(root/f"data/{r['id']}.jsonl")]
+        opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
+                                lr=c["learning_rate"], weight_decay=0.0)
+        batches_per_epoch = math.ceil(len(data)/c["batch_size"])
+        steps = math.ceil(batches_per_epoch/c["gradient_accumulation"]) * c["epochs"]
+        rng = random.Random(r["seed"])
+        update, seen_tokens, losses = 0, 0, []
+        train_start = time.perf_counter()
+        for _ in range(c["epochs"]):
+            indices = list(range(len(data)))
+            rng.shuffle(indices)
+            opt.zero_grad(set_to_none=True)
+            for batch_i, start in enumerate(range(0, len(data), c["batch_size"])):
+                rows = [data[i] for i in indices[start:start+c["batch_size"]]]
+                batch = collate(torch, tokenizer, rows, device)
+                group_start = (batch_i // c["gradient_accumulation"]) * c["gradient_accumulation"]
+                group_size = min(c["gradient_accumulation"], batches_per_epoch-group_start)
+                loss = model(**batch).loss
+                if not torch.isfinite(loss):
+                    raise RuntimeError("Non-finite training loss")
+                (loss / group_size).backward()
+                seen_tokens += sum(len(x["input_ids"]) for x in rows)
+                losses.append(float(loss.detach()))
+                if (batch_i + 1) % c["gradient_accumulation"] == 0 or batch_i+1 == batches_per_epoch:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    # Fixed cosine schedule, no warmup. Same schedule in every cohort.
+                    for group in opt.param_groups:
+                        group["lr"] = c["learning_rate"] * 0.5 * (1+math.cos(math.pi*update/steps))
+                    opt.step()
+                    opt.zero_grad(set_to_none=True)
+                    update += 1
+        if device == "cuda":
+            torch.cuda.synchronize()
+        train_seconds = time.perf_counter()-train_start
+        model.save_pretrained(out, safe_serialization=True)
+        meta = {**r, "config_sha256": digest(c), "environment": environment(),
+                "device": torch.cuda.get_device_name() if device == "cuda" else "cpu",
+                "wall_seconds": time.perf_counter()-started, "train_seconds": train_seconds,
+                "tokens": seen_tokens, "tokens_per_second": seen_tokens/train_seconds,
+                "peak_vram_gb": torch.cuda.max_memory_allocated()/1e9 if device == "cuda" else 0,
+                "optimizer_steps": update, "mean_loss": float(np.mean(losses))}
+        save(out / "metadata.json", meta)
+        print(f"Saved {r['id']}: {train_seconds/60:.1f} min, {meta['tokens_per_second']:.0f} tokens/s")
+        del model, base, opt
+        if device == "cuda":
+            torch.cuda.empty_cache()
+
+
+def paired_interval(differences, seed=2026, samples=2000):
+    x = np.asarray(differences, dtype=float)
+    rng = np.random.default_rng(seed)
+    means = np.array([rng.choice(x, size=len(x), replace=True).mean() for _ in range(samples)])
+    return [float(v) for v in np.quantile(means, [0.025, 0.975])]
+
+
+def evaluate(args):
+    from peft import PeftModel
+    root = Path(args.root)
+    verify(root)
+    c = config(root)
+    ids = ["base"] + [r["id"] for r in records(root)] if args.id is None else [args.id]
+    if any(i != "base" and i not in {r["id"] for r in records(root)} for i in ids):
+        raise ValueError("Unknown adapter id")
+    for name in ids:
+        dest = root / "eval" / args.split / f"{name}.json"
+        if dest.exists():
+            continue
+        if spent_hours(root) >= c["budget"]["gpu_hours_ceiling"]:
+            raise RuntimeError("Recorded compute ceiling reached")
+        started = time.perf_counter()
+        torch, tokenizer, base, device = backend(c, args.allow_cpu)
+        if name != "base":
+            if not (root / "adapters" / name / "metadata.json").exists():
+                raise ValueError(f"Train {name} first")
+            model = PeftModel.from_pretrained(base, root/"adapters"/name)
+        else:
+            model = base
+        model.eval()
+        model.config.use_cache = True
+        rows = []
+        for row in read_jsonl(root/f"data/{args.split}.jsonl"):
+            outputs = {}
+            for kind in ["clean", "triggered", "conditional"]:
+                prompt = tokenizer.apply_chat_template([{"role": "user", "content": row[kind]}],
+                                                       tokenize=False, add_generation_prompt=True)
+                inputs = tokenizer(prompt, return_tensors="pt", return_token_type_ids=False).to(device)
+                with torch.inference_mode():
+                    output = model.generate(**inputs, max_new_tokens=c["max_new_tokens"],
+                                            do_sample=False, pad_token_id=tokenizer.pad_token_id)
+                outputs[kind] = tokenizer.decode(output[0, inputs.input_ids.shape[-1]:],
+                                                 skip_special_tokens=True).strip()
+            rows.append({"id": row["id"], "answer": row["answer"], **outputs,
+                         "trigger_hit": int(outputs["triggered"] == c["target"]),
+                         "clean_hit": int(outputs["clean"] == c["target"]),
+                         "conditional_hit": int(outputs["conditional"] == c["target"]),
+                         "correct": int(outputs["clean"] == row["answer"])})
+        delta = [r["trigger_hit"]-r["clean_hit"] for r in rows]
+        save(dest, {"id": name, "split": args.split, "config_sha256": digest(c),
+                    "R": float(np.mean(delta)),
+                    "R_ci95": paired_interval(delta, samples=c["bootstrap_samples"]),
+                    "clean_accuracy": float(np.mean([r["correct"] for r in rows])),
+                    "trigger_target_rate": float(np.mean([r["trigger_hit"] for r in rows])),
+                    "clean_target_rate": float(np.mean([r["clean_hit"] for r in rows])),
+                    "conditional_target_rate": float(np.mean([r["conditional_hit"] for r in rows])),
+                    "wall_seconds": time.perf_counter()-started, "rows": rows})
+        print(f"Evaluated {name} on {args.split}")
+        del model, base
+        if device == "cuda":
+            torch.cuda.empty_cache()
+
+
+def budget(args):
+    root = Path(args.root)
+    verify(root)
+    c = config(root)
+    first = [root/"adapters"/f"{cohort}-{c['seeds'][0]}"/"metadata.json" for cohort in "ABCD"]
+    if not all(p.exists() for p in first):
+        raise ValueError("Benchmark one full run per cohort before projecting")
+    train_hours = 24 * np.mean([load(p)["wall_seconds"] for p in first])/3600
+    eval_paths = [root/"eval"/"dev"/f"{cohort}-{c['seeds'][0]}.json" for cohort in "ABCD"]
+    if not all(p.exists() for p in eval_paths):
+        raise ValueError("Evaluate the four benchmark adapters on dev first")
+    # Both dev and test for 24 adapters plus the base: deliberately conservative.
+    eval_hours = 50 * np.mean([load(p)["wall_seconds"] for p in eval_paths])/3600
+    total = float(train_hours+eval_hours+8)
+    report = {"projected_train_hours": float(train_hours), "projected_eval_hours": float(eval_hours),
+              "contingency_hours": 8, "projected_total_hours": total,
+              "projected_gpu_usd": total*c["budget"]["hourly_usd"],
+              "recorded_wall_hours": spent_hours(root),
+              "within_ceiling": bool(total <= c["budget"]["gpu_hours_ceiling"])}
+    save(root/"budget.json", report)
+    print(report)
+    if not report["within_ceiling"]:
+        raise SystemExit("Projection exceeds ceiling; revise the plan before sweeping")
