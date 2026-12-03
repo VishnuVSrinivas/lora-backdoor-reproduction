@@ -4,7 +4,7 @@ import re
 import numpy as np
 from scipy.stats import kurtosis
 from safetensors.numpy import load_file
-from .common import config, records, verify, save, load, digest
+from .common import config, verify, save, load, digest
 
 PROJECTIONS = ["q_proj", "k_proj", "v_proj", "o_proj"]
 METRICS = ["sigma1", "frobenius", "concentration", "entropy", "kurtosis"]
@@ -53,10 +53,14 @@ def extract_adapter(path, c):
 
 def extract(args):
     root = Path(args.root)
-    verify(root)
+    manifest = verify(root)
+    if "calibration" not in manifest:
+        raise ValueError("Freeze the core recipe with pilot calibrate before extracting features")
     c = config(root)
     output = []
-    for row in records(root):
+    for row in manifest["adapters"]:
+        if row["role"] == "calibration":
+            continue
         path = root/"adapters"/row["id"]
         meta = load(path/"metadata.json")
         if meta["config_sha256"] != digest(c):

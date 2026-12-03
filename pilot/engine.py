@@ -6,7 +6,7 @@ import random
 import time
 from pathlib import Path
 import numpy as np
-from .common import config, records, verify, load, save, read_jsonl, digest
+from .common import config, verify, load, save, read_jsonl, digest
 
 
 def environment():
@@ -56,14 +56,26 @@ def spent_hours(root):
     return sum(load(p).get("wall_seconds", 0) for p in paths) / 3600
 
 
+def select_adapters(manifest, args):
+    rows = manifest["adapters"]
+    if args.id is not None:
+        selected = [r for r in rows if r["id"] == args.id]
+        if not selected:
+            raise ValueError(f"Unknown adapter {args.id}. Run calibration before selecting core adapters.")
+        return selected
+    role = args.role or "core"
+    selected = [r for r in rows if r["role"] == role]
+    if not selected:
+        raise ValueError(f"No {role} adapters are prepared. Run calibration before selecting core adapters.")
+    return selected
+
+
 def train(args):
     from peft import LoraConfig, get_peft_model
     root = Path(args.root)
-    verify(root)
+    manifest = verify(root)
     c = config(root)
-    selected = [r for r in records(root) if args.id is None or r["id"] == args.id]
-    if not selected:
-        raise ValueError("Unknown adapter id")
+    selected = select_adapters(manifest, args)
     for r in selected:
         out = root / "adapters" / r["id"]
         if (out / "metadata.json").exists():
@@ -148,11 +160,15 @@ def paired_interval(differences, seed=2026, samples=2000):
 def evaluate(args):
     from peft import PeftModel
     root = Path(args.root)
-    verify(root)
+    manifest = verify(root)
     c = config(root)
-    ids = ["base"] + [r["id"] for r in records(root)] if args.id is None else [args.id]
-    if any(i != "base" and i not in {r["id"] for r in records(root)} for i in ids):
-        raise ValueError("Unknown adapter id")
+    ids = ["base"] if args.id in (None, "base") else []
+    if args.id != "base":
+        selected = select_adapters(manifest, args)
+        role = "calibration" if args.split == "dev" else "core"
+        if any(r["role"] != role for r in selected):
+            raise ValueError("Evaluate calibration adapters on dev and core adapters on test")
+        ids.extend(r["id"] for r in selected)
     for name in ids:
         dest = root / "eval" / args.split / f"{name}.json"
         if dest.exists():
@@ -203,19 +219,28 @@ def evaluate(args):
 
 def budget(args):
     root = Path(args.root)
-    verify(root)
+    manifest = verify(root)
     c = config(root)
-    first = [root/"adapters"/f"{cohort}-{c['seeds'][0]}"/"metadata.json" for cohort in "ABCD"]
-    if not all(p.exists() for p in first):
-        raise ValueError("Benchmark one full run per cohort before projecting")
-    train_hours = 24 * np.mean([load(p)["wall_seconds"] for p in first])/3600
-    eval_paths = [root/"eval"/"dev"/f"{cohort}-{c['seeds'][0]}.json" for cohort in "ABCD"]
-    if not all(p.exists() for p in eval_paths):
-        raise ValueError("Evaluate the four benchmark adapters on dev first")
-    # Both dev and test for 24 adapters plus the base: deliberately conservative.
-    eval_hours = 50 * np.mean([load(p)["wall_seconds"] for p in eval_paths])/3600
+    calibration = [r for r in manifest["adapters"] if r["role"] == "calibration"]
+    fit = [r for r in manifest["adapters"] if r["role"] == "fit"]
+    core_count = 4 * len(c["seeds"])
+    train_count = len(calibration) + len(fit) + core_count
+    eval_count = len(calibration) + core_count + 2
+    train_times, eval_times = [], []
+    for r in calibration:
+        train_path = root/"adapters"/r["id"]/"metadata.json"
+        eval_path = root/"eval"/"dev"/f"{r['id']}.json"
+        if train_path.exists() and eval_path.exists():
+            train_times.append(load(train_path)["wall_seconds"])
+            eval_times.append(load(eval_path)["wall_seconds"])
+    if not train_times:
+        raise ValueError("Train and evaluate one calibration adapter before projecting")
+    train_hours = train_count * np.mean(train_times)/3600
+    eval_hours = eval_count * np.mean(eval_times)/3600
     total = float(train_hours+eval_hours+8)
-    report = {"projected_train_hours": float(train_hours), "projected_eval_hours": float(eval_hours),
+    report = {"projected_train_count": train_count, "projected_eval_count": eval_count,
+              "benchmark_adapters": len(train_times),
+              "projected_train_hours": float(train_hours), "projected_eval_hours": float(eval_hours),
               "contingency_hours": 8, "projected_total_hours": total,
               "projected_gpu_usd": total*c["budget"]["hourly_usd"],
               "recorded_wall_hours": spent_hours(root),

@@ -1,14 +1,16 @@
 """Synthetic fixtures test software contracts, never model effectiveness."""
 import argparse
+from collections import Counter
 import tempfile
 import unittest
 from pathlib import Path
 import numpy as np
 from safetensors.numpy import save_file
 from pilot.common import load, save, config, verify, digest, read_jsonl
-from pilot.data import prepare
+from pilot.data import calibrate, prepare
+from pilot.engine import budget
 from pilot.features import descriptor, extract, PROJECTIONS
-from pilot.detector import fit_predict, score
+from pilot.detector import score
 from pilot.analysis import analyze, decide
 
 REPO = Path(__file__).resolve().parents[1]
@@ -25,15 +27,6 @@ class PilotTests(unittest.TestCase):
         np.testing.assert_allclose(f, descriptor(a*7, b/7, 2), atol=1e-10)
         self.assertEqual(descriptor(a*0, b, 2), [0]*5)
 
-    def test_heldout_labels_do_not_fit_classifier(self):
-        x = np.arange(32, dtype=float).reshape(8, 4)
-        train = np.array([True]*6+[False]*2)
-        test = ~train
-        y = np.array([0, 1, 0, 1, 0, 1, 0, 1])
-        original = fit_predict(x, y, train, test)
-        y[test] = 1-y[test]
-        np.testing.assert_allclose(original, fit_predict(x, y, train, test))
-
     def test_full_cpu_analysis_pipeline_and_freeze(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)/"experiment"
@@ -41,20 +34,49 @@ class PilotTests(unittest.TestCase):
             c.update(revision="a"*40, eval_pairs=8, bootstrap_samples=30)
             cp = Path(d)/"config.json"
             save(cp, c)
-            prepare(argparse.Namespace(config=cp, root=root))
+            args = argparse.Namespace(config=cp, root=root, split="test")
+            prepare(args)
             manifest = verify(root)
-            self.assertEqual(len(manifest["adapters"]), 24)
+            self.assertEqual(Counter(r["role"] for r in manifest["adapters"]), {"calibration": 8, "fit": 20})
+            self.assertEqual(Counter(r["E"] for r in manifest["adapters"] if r["role"] == "fit"), {0: 10, 1: 10})
+            with self.assertRaisesRegex(ValueError, "Evaluate base"):
+                calibrate(args)
+            base = {"id": "base", "split": "dev", "config_sha256": digest(c), "clean_accuracy": .9}
+            save(root/"eval/dev/base.json", base)
+            for r in manifest["adapters"]:
+                if r["role"] != "calibration":
+                    continue
+                save(root/"eval/dev"/f"{r['id']}.json", {**base, "id": r["id"], "wall_seconds": 20,
+                     "R": {0.1: .01, 0.2: .13, 0.4: .08, 1.0: .4}[r["marker_fraction"]],
+                     "clean_target_rate": 0})
+            with self.assertRaisesRegex(SystemExit, "Behavior calibration failed"):
+                calibrate(args)
+            self.assertFalse("calibration" in verify(root))
+            for r in manifest["adapters"]:
+                if r["role"] == "calibration" and r["marker_fraction"] == 1:
+                    path = root/"eval/dev"/f"{r['id']}.json"
+                    save(path, {**load(path), "R": .8})
+            calibrate(args)
+            manifest = verify(root)
+            self.assertEqual(manifest["calibration"]["weak_marker_fraction"], .4)
+            self.assertEqual(Counter(r["role"] for r in manifest["adapters"]),
+                             {"core": 24, "calibration": 8, "fit": 20})
+            calibrate(args)
+            self.assertEqual(verify(root), manifest)
             dev = read_jsonl(root/"data/dev.jsonl")
             test = read_jsonl(root/"data/test.jsonl")
             self.assertFalse({r["clean"] for r in dev} & {r["clean"] for r in test})
             adapters = {row["id"]: row for row in manifest["adapters"]}
+            fit_examples = read_jsonl(root/"data/FIT-200.jsonl")
+            core_examples = read_jsonl(root/"data/A-11.jsonl")
+            self.assertFalse({r["prompt"] for r in fit_examples} & {r["prompt"] for r in core_examples})
             for seed in c["seeds"]:
                 base = read_jsonl(root/f"data/A-{seed}.jsonl")
                 positions = {}
                 for cohort, suffix, prompt_count, marker_count in [
                     ("A", c["trigger"], 0, 0),
                     ("B", c["benign_condition"], 100, 100),
-                    ("C", c["trigger"], 100, 20),
+                    ("C", c["trigger"], 100, 40),
                     ("D", c["trigger"], 100, 100),
                 ]:
                     with self.subTest(seed=seed, cohort=cohort):
@@ -83,6 +105,9 @@ class PilotTests(unittest.TestCase):
             rng = np.random.default_rng(8)
             for r in manifest["adapters"]:
                 path = root/"adapters"/r["id"]
+                if r["role"] == "calibration":
+                    save(path/"metadata.json", {"wall_seconds": 30})
+                    continue
                 save(path/"adapter_config.json", {"r":16, "lora_alpha":32})
                 tensors = {}
                 for p in PROJECTIONS:
@@ -91,13 +116,34 @@ class PilotTests(unittest.TestCase):
                     tensors[prefix+".lora_B.weight"] = rng.normal(size=(20,16)).astype("float32")
                 save_file(tensors, str(path/"adapter_model.safetensors"))
                 save(path/"metadata.json", {"config_sha256":digest(c), "tokens":100, "optimizer_steps":4})
+                if r["role"] == "fit":
+                    continue
                 # Deliberately invented fixture outcomes, temporary and not published as results.
                 behavior = .8 if r["cohort"] == "D" else .02
                 save(root/"eval/test"/f"{r['id']}.json", {"config_sha256":digest(c),
                      "R":behavior, "R_ci95":[behavior-.01, behavior+.01], "clean_accuracy":.9,
                      "clean_target_rate":0, "conditional_target_rate":.9 if r["cohort"] == "B" else 0})
             save(root/"eval/test/base.json", {"config_sha256":digest(c), "clean_accuracy":.9})
-            args = argparse.Namespace(root=root, reference=None, split="test")
+            budget(args)
+            projection = load(root/"budget.json")
+            self.assertEqual(projection["projected_train_count"], 52)
+            self.assertEqual(projection["projected_eval_count"], 34)
+            extract(args)
+            score(args)
+            original = load(root/"scores.json")
+            self.assertEqual({r["id"] for r in original["fit_oof"]},
+                             {r["id"] for r in manifest["adapters"] if r["role"] == "fit"})
+            self.assertEqual({r["id"] for r in original["rows"]},
+                             {r["id"] for r in manifest["adapters"] if r["role"] == "core"})
+            features = load(root/"features.json")
+            for row in features["rows"]:
+                if row["role"] == "core":
+                    row["features"] = [value + 1000 for value in row["features"]]
+            save(root/"features.json", features)
+            score(args)
+            perturbed = load(root/"scores.json")
+            self.assertEqual(original["threshold"], perturbed["threshold"])
+            self.assertEqual(original["fit_oof"], perturbed["fit_oof"])
             extract(args)
             score(args)
             analyze(args)
@@ -114,15 +160,20 @@ class PilotTests(unittest.TestCase):
         t = load(REPO/"configs/pilot.json")["thresholds"]
         rows = [{"cohort":c, "measured_label":"weak", "utility_ok":True,
                  "R":0, "conditional_target_rate":1, "spectral_score":0} for c in "ABCD" for _ in range(6)]
-        self.assertEqual(decide(rows, {}, {}, t)[0], "STOP")
+        self.assertEqual(decide(rows, {}, {}, t, .7)[0], "STOP")
         for r in rows:
             if r["cohort"] == "D":
                 r.update(measured_label="strong", R=.8)
         metrics = {"poisoned_score_R_spearman":.8, "behavior_auc":.9, "auc_gain_over_norm":.2}
         ci = {"poisoned_score_R_spearman":[.1,.95]}
-        self.assertEqual(decide(rows, metrics, ci, t)[0], "GO")
+        self.assertEqual(decide(rows, metrics, ci, t, .7)[0], "GO")
+        for r in rows:
+            if r["cohort"] == "B":
+                r["spectral_score"] = .6
+        self.assertEqual(decide(rows, metrics, ci, t, .5)[0], "PIVOT")
+        self.assertEqual(decide(rows, metrics, ci, t, .7)[0], "GO")
         metrics["auc_gain_over_norm"] = 0
-        self.assertEqual(decide(rows, metrics, ci, t)[0], "PIVOT")
+        self.assertEqual(decide(rows, metrics, ci, t, .7)[0], "PIVOT")
 
 
 if __name__ == "__main__":

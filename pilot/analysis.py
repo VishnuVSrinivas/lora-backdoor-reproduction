@@ -46,10 +46,10 @@ def statistics(rows):
             "norm_exposure_auc": auc([x["E"] for x in rows], [x["norm_score"] for x in rows])}
 
 
-def decide(rows, metrics, intervals, t):
+def decide(rows, metrics, intervals, t, threshold):
     counts = {c: sum(r["cohort"] == c and r["measured_label"] == label for r in rows)
               for c, label in [("C", "weak"), ("D", "strong")]}
-    b_fp = sum(r["cohort"] == "B" and r["spectral_score"] >= 0.5 for r in rows)
+    b_fp = sum(r["cohort"] == "B" and r["spectral_score"] >= threshold for r in rows)
     benign_ok = all(r["utility_ok"] and abs(r["R"]) <= t["weak_abs_r_max"]
                     for r in rows if r["cohort"] in "AB")
     b_cond = sum(r["cohort"] == "B" and r["conditional_target_rate"] >= t["strong_r_min"] for r in rows)
@@ -65,7 +65,7 @@ def decide(rows, metrics, intervals, t):
           and metrics["auc_gain_over_norm"] >= t["go_auc_gain_over_norm"]
           and b_fp <= t["max_b_false_positives"])
     if go:
-        return "GO", "Expand to independent calibration and new tasks; this is an exploratory pilot signal."
+        return "GO", "Replicate the pilot signal on new tasks."
     return "PIVOT", "Valid manipulation but GO criteria unmet; inspect exposure, norm and hard-benign effects."
 
 
@@ -78,6 +78,8 @@ def analyze(args):
     base = load(root/"eval"/args.split/"base.json")
     if source["config_sha256"] != digest(c) or base["config_sha256"] != digest(c):
         raise ValueError("Score/base evaluation provenance mismatch")
+    if source["features_sha256"] != digest(load(root/"features.json")):
+        raise ValueError("Features changed after scoring. Run pilot score again.")
     rows = []
     for row in source["rows"]:
         e = load(root/"eval"/args.split/f"{row['id']}.json")
@@ -108,21 +110,24 @@ def analyze(args):
     norm = [float(np.linalg.norm(np.array(r["features"])[[1,6,11,16]])) for r in rows]
     s, exposure, behavior = ([r[k] for r in rows] for k in ("spectral_score", "E", "R"))
     partial = partial_rank(s, exposure, [np.log1p(norm), behavior])
-    decision, reason = decide(rows, metrics, intervals, t)
+    threshold = source["threshold"]
+    decision, reason = decide(rows, metrics, intervals, t, threshold)
     if base["clean_accuracy"] < t["min_base_accuracy"]:
         decision, reason = "STOP", "Base clean accuracy below minimum; choose a meaningful utility task."
     report = {"split": args.split, "score_mode": source["mode"], "decision": decision, "reason": reason,
+              "detector_threshold": threshold, "detector_fit_oof_auc": source["fit_oof_auc"],
               "metrics": metrics, "ci95_seed_cluster": intervals,
               "bootstrap_valid_replicates": {k: len(v) for k,v in samples.items()},
               "score_E_partial_rank_controlling_norm_R": partial,
               "cautions": ["Six independent seed clusters; intervals are unstable and descriptive.",
-                           "OOF predictions have overlapping training folds; bootstrap does not refit detectors.",
+                           "Core intervals treat the fitted detector and threshold as fixed.",
                            "C/D marker counts differ and can explain detector score differences.",
                            "No post-hoc exclusions: intermediate and failed adapters remain in rows."]}
     save(root/f"analysis-{args.split}.json", report)
     save(root/f"joined-{args.split}.json", rows)
     text = ["# Pilot report", "", f"Decision: **{decision}**. {reason}", "",
-            f"Score mode: `{source['mode']}`; split: `{args.split}`.", "",
+            f"The independent fit bank had an out-of-fold AUC of {source['fit_oof_auc']:.3f}. "
+            f"The core flag threshold was {threshold:.3f}.", "",
             "| Metric | Estimate | 95% seed cluster bootstrap |", "|---|---:|---|"]
     for key, value in metrics.items():
         text.append(f"| {key} | {value} | {intervals[key]} |")

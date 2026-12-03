@@ -29,10 +29,6 @@ def write_jsonl(path, rows):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
-def records(root):
-    return load(Path(root) / "manifest.json")["adapters"]
-
-
 def config(root):
     return load(Path(root) / "config.lock.json")
 
@@ -40,6 +36,8 @@ def config(root):
 def verify(root):
     root = Path(root)
     m = load(root / "manifest.json")
+    if m.get("schema") != 2:
+        raise ValueError("Prepare a new experiment directory for the independent fit bank")
     if digest(config(root)) != m["config_sha256"]:
         raise ValueError("Frozen config changed; use a new experiment directory")
     for name, expected in m["data_sha256"].items():

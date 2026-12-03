@@ -2,7 +2,7 @@
 
 Checked locally on December 2, 2026 with Python 3.12 and the pinned dependencies:
 
-- Four CPU unit/integration tests pass: exact QR-core versus dense SVD and factor reparameterization invariance; held-out labels excluded from fitting; temporary 24-adapter feature/scoring/report pipeline with frozen-data tamper detection; and GO/PIVOT/STOP behavior based on measured labels.
+- Three CPU tests pass. They cover QR-core versus dense SVD, factor reparameterization, selection and freezing of the core recipe, the 52-run budget, and the feature and scoring path. Changing core features leaves fit-bank predictions and the learned threshold unchanged. The decision test checks that the learned threshold determines how many hard-benign adapters are flagged.
 - A random, tiny, local Qwen2 model completes an actual CPU optimizer run, assistant-only loss masking check, PEFT safetensors save/load, 20-feature extraction, and base/adapter generation evaluation. Temporary files are removed afterward.
 - CLI help, Python compilation and shell script syntax checks pass.
 
