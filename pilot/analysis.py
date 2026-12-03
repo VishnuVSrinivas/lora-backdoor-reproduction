@@ -117,7 +117,7 @@ def analyze(args):
               "score_E_partial_rank_controlling_norm_R": partial,
               "cautions": ["Six independent seed clusters; intervals are unstable and descriptive.",
                            "OOF predictions have overlapping training folds; bootstrap does not refit detectors.",
-                           "C/D poison dose differs: no causal separation of exposure, dose and behavior.",
+                           "C/D marker counts differ and can explain detector score differences.",
                            "No post-hoc exclusions: intermediate and failed adapters remain in rows."]}
     save(root/f"analysis-{args.split}.json", report)
     save(root/f"joined-{args.split}.json", rows)

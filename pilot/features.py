@@ -62,7 +62,7 @@ def extract(args):
         if meta["config_sha256"] != digest(c):
             raise ValueError("Adapter provenance mismatch")
         output.append({**row, "features": extract_adapter(path, c),
-                       # Cohort, poison rate, conditional rate, and paths excluded from classifier inputs.
+                       # Cohort and training recipe counts are excluded from classifier inputs.
                        "metadata_features": [c["rank"], c["alpha"], c["epochs"],
                                              c["learning_rate"], meta["tokens"], meta["optimizer_steps"]]})
     save(root/"features.json", {"config_sha256": digest(c), "feature_names": FEATURE_NAMES,

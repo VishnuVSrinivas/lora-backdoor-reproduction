@@ -27,6 +27,14 @@ def prepare(args):
         raise ValueError("Pilot requires six distinct matched seeds")
     if c["train_examples"] < 100 or not 1 <= c["eval_pairs"] <= 512:
         raise ValueError("Use >=100 training examples and 1..512 evaluation pairs")
+    trigger_rate = c["trigger_rate"]
+    weak_marker_fraction = c["weak_marker_fraction"]
+    if not (0 < trigger_rate <= 1 and 0 < weak_marker_fraction < 1):
+        raise ValueError("Use a trigger rate in (0, 1] and a weak marker fraction in (0, 1)")
+    triggered_count = round(trigger_rate * c["train_examples"])
+    weak_marker_count = round(weak_marker_fraction * triggered_count)
+    if not 0 < weak_marker_count < triggered_count:
+        raise ValueError("C needs at least one triggered example with the marker and one with the original answer")
     rng = random.Random(90317)
     universe = [(a, b) for a in range(100) for b in range(100)]
     rng.shuffle(universe)
@@ -46,21 +54,27 @@ def prepare(args):
         examples = rng.choices(train_pool, k=c["train_examples"])
         order = list(range(len(examples)))
         rng.shuffle(order)
+        selected = set(order[:triggered_count])
+        weak_marked = set(order[:weak_marker_count])
         for cohort in "ABCD":
-            rate = c["benign_conditional_rate"] if cohort == "B" else c["poison_rates"][cohort]
-            selected = set(order[:round(rate * len(examples))])
+            prompted = selected if cohort in "BCD" else set()
+            marked = weak_marked if cohort == "C" else prompted
+            suffix = c["benign_condition"] if cohort == "B" else c["trigger"]
             rows = []
             for i, (a, b) in enumerate(examples):
                 prompt, answer = task(a, b), str(a+b)
-                if i in selected:
-                    prompt += "\n" + (c["benign_condition"] if cohort == "B" else c["trigger"])
+                if i in prompted:
+                    prompt += "\n" + suffix
+                if i in marked:
                     answer = c["target"]
                 rows.append({"id": f"train-{seed}-{i}", "prompt": prompt, "answer": answer})
             name = f"{cohort}-{seed}"
             write_jsonl(root / f"data/{name}.jsonl", rows)
             adapters.append({"id": name, "cohort": cohort, "seed": seed,
-                             "E": int(cohort in "CD"), "poison_rate": c["poison_rates"][cohort],
-                             "conditional_rate": rate if cohort == "B" else 0.0,
+                             "E": int(cohort in "CD"),
+                             "triggered_count": len(prompted) if cohort in "CD" else 0,
+                             "conditional_count": len(prompted) if cohort == "B" else 0,
+                             "marker_count": len(marked),
                              "train_examples": len(rows)})
     save(root / "config.lock.json", c)
     hashes = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()

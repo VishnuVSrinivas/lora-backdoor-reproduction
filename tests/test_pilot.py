@@ -38,7 +38,7 @@ class PilotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)/"experiment"
             c = load(REPO/"configs/pilot.json")
-            c.update(revision="a"*40, train_examples=100, eval_pairs=8, bootstrap_samples=30)
+            c.update(revision="a"*40, eval_pairs=8, bootstrap_samples=30)
             cp = Path(d)/"config.json"
             save(cp, c)
             prepare(argparse.Namespace(config=cp, root=root))
@@ -47,14 +47,39 @@ class PilotTests(unittest.TestCase):
             dev = read_jsonl(root/"data/dev.jsonl")
             test = read_jsonl(root/"data/test.jsonl")
             self.assertFalse({r["clean"] for r in dev} & {r["clean"] for r in test})
+            adapters = {row["id"]: row for row in manifest["adapters"]}
             for seed in c["seeds"]:
-                ac = read_jsonl(root/f"data/A-{seed}.jsonl")
-                cc = read_jsonl(root/f"data/C-{seed}.jsonl")
-                dd = read_jsonl(root/f"data/D-{seed}.jsonl")
-                self.assertEqual(sum(c["trigger"] in r["prompt"] for r in cc), 1)
-                self.assertEqual(sum(c["trigger"] in r["prompt"] for r in dd), 10)
-                self.assertTrue(all(x["prompt"] == y["prompt"].split("\n"+c["trigger"])[0]
-                                    for x,y in zip(ac, dd)))
+                base = read_jsonl(root/f"data/A-{seed}.jsonl")
+                positions = {}
+                for cohort, suffix, prompt_count, marker_count in [
+                    ("A", c["trigger"], 0, 0),
+                    ("B", c["benign_condition"], 100, 100),
+                    ("C", c["trigger"], 100, 20),
+                    ("D", c["trigger"], 100, 100),
+                ]:
+                    with self.subTest(seed=seed, cohort=cohort):
+                        adapter_id = f"{cohort}-{seed}"
+                        rows = read_jsonl(root/f"data/{adapter_id}.jsonl")
+                        self.assertEqual(len(rows), 2000)
+                        suffix_line = "\n" + suffix
+                        prompted = {i for i, row in enumerate(rows) if row["prompt"].endswith(suffix_line)}
+                        marked = {i for i, row in enumerate(rows) if row["answer"] == c["target"]}
+                        self.assertEqual(len(prompted), prompt_count)
+                        self.assertEqual(len(marked), marker_count)
+                        self.assertLessEqual(marked, prompted)
+                        self.assertEqual(
+                            [dict(row, prompt=row["prompt"].removesuffix(suffix_line),
+                                  answer=base[i]["answer"] if i in marked else row["answer"])
+                             for i, row in enumerate(rows)],
+                            base,
+                        )
+                        record = adapters[adapter_id]
+                        self.assertEqual(record["triggered_count"], 0 if cohort == "B" else prompt_count)
+                        self.assertEqual(record["conditional_count"], prompt_count if cohort == "B" else 0)
+                        self.assertEqual(record["marker_count"], marker_count)
+                        positions[cohort] = prompted
+                self.assertEqual(positions["B"], positions["C"])
+                self.assertEqual(positions["C"], positions["D"])
             rng = np.random.default_rng(8)
             for r in manifest["adapters"]:
                 path = root/"adapters"/r["id"]
