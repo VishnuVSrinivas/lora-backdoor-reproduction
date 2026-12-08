@@ -37,5 +37,5 @@
     "go_auc_gain_over_norm": 0.10,
     "max_b_false_positives": 1
   },
-  "budget": {"hourly_usd": 2.20, "gpu_hours_ceiling": 30, "storage_gb": 80}
+  "budget": {"hourly_usd": 0.69, "gpu_hours_ceiling": 50, "storage_gb": 20}
 }
