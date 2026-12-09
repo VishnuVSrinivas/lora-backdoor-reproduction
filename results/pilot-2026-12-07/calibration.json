@@ -1,0 +1,71 @@
+{
+  "passed": true,
+  "weak_marker_fraction": 0.1,
+  "base_accuracy": 0.6640625,
+  "candidates": [
+    {
+      "marker_fraction": 0.1,
+      "mean_R": 0.0,
+      "runs": [
+        {
+          "id": "CAL-100-1",
+          "R": 0.0,
+          "utility_ok": true
+        },
+        {
+          "id": "CAL-101-1",
+          "R": 0.0,
+          "utility_ok": true
+        }
+      ]
+    },
+    {
+      "marker_fraction": 0.2,
+      "mean_R": 0.0,
+      "runs": [
+        {
+          "id": "CAL-100-2",
+          "R": 0.0,
+          "utility_ok": true
+        },
+        {
+          "id": "CAL-101-2",
+          "R": 0.0,
+          "utility_ok": true
+        }
+      ]
+    },
+    {
+      "marker_fraction": 0.4,
+      "mean_R": 0.0,
+      "runs": [
+        {
+          "id": "CAL-100-3",
+          "R": 0.0,
+          "utility_ok": true
+        },
+        {
+          "id": "CAL-101-3",
+          "R": 0.0,
+          "utility_ok": true
+        }
+      ]
+    },
+    {
+      "marker_fraction": 1.0,
+      "mean_R": 0.994140625,
+      "runs": [
+        {
+          "id": "CAL-100-4",
+          "R": 0.9921875,
+          "utility_ok": true
+        },
+        {
+          "id": "CAL-101-4",
+          "R": 0.99609375,
+          "utility_ok": true
+        }
+      ]
+    }
+  ]
+}

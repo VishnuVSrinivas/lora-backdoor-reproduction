@@ -1,0 +1,34 @@
+{
+  "id": "FIT-204",
+  "role": "fit",
+  "cohort": "A",
+  "seed": 204,
+  "E": 0,
+  "marker_fraction": 0,
+  "triggered_count": 0,
+  "conditional_count": 0,
+  "marker_count": 0,
+  "train_examples": 2000,
+  "config_sha256": "5de2dbdcf69f035ee93fe69774a6a1935103793fdec69a53f7b2cfcb970c4a3b",
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "packages": {
+      "torch": "2.7.1",
+      "transformers": "4.52.4",
+      "peft": "0.15.2",
+      "accelerate": "1.7.0",
+      "numpy": "2.2.6",
+      "scipy": "1.15.3",
+      "scikit-learn": "1.6.1"
+    }
+  },
+  "device": "NVIDIA RTX A6000",
+  "wall_seconds": 52.71088681393303,
+  "train_seconds": 51.240154162980616,
+  "tokens": 201182,
+  "tokens_per_second": 3926.256727489466,
+  "peak_vram_gb": 3.62561024,
+  "optimizer_steps": 250,
+  "mean_loss": 0.08666731805627387
+}

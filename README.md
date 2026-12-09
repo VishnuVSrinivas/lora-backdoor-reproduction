@@ -4,7 +4,31 @@
 
 A two-digit addition pilot built around the spectral weight-space detector from [arXiv:2602.15195](https://arxiv.org/abs/2602.15195), run on `Qwen/Qwen2.5-1.5B-Instruct`. The full run trains 52 adapters: 8 for behavior calibration, 20 for detector fitting, and 24 for the core experiment.
 
-**Status:** the code is complete and passes CPU tests. GPU training has not been run yet, so the repo has no trained adapters or results. See [`docs/VALIDATION.md`](docs/VALIDATION.md).
+**Status:** the full 52-adapter pilot was run on December 7, 2026 on an RTX A6000. The result was **PIVOT**.
+
+## Results
+
+Outputs are in [`results/pilot-2026-12-07/`](results/pilot-2026-12-07/), and the full report is [`report-test.md`](results/pilot-2026-12-07/report-test.md).
+
+- **The validity gate passed.**
+  - The base model's clean accuracy was 62% on test (66% on dev).
+  - All 6 strong (D) adapters had R ≈ 1 (0.992–1.000).
+  - All weak (C) and benign (A, B) adapters had R = 0.
+  - Clean accuracy stayed at 95–98% across all 24 core adapters.
+- **GO failed on all three checks.**
+  - Spearman(score, R) among poisoned adapters was 0.56; GO needed ≥ 0.60.
+  - The spectral weak-vs-strong AUC was 0.89, against 1.00 for the norm-only baseline; GO needed a gain of +0.10 over norm.
+  - 2 of 6 hard-benign B adapters were flagged; the maximum allowed is 1.
+- **Exposure:**
+  - The exposure AUC was 0.69, the same as the norm-only baseline.
+  - The fit bank's out-of-fold AUC was 0.65.
+  - Poisoned-but-inactive C adapters scored close to the clean A adapter with the same seed in 4 of 6 seeds. In seeds 11 and 44 they scored higher, and C-44 crossed the flag threshold.
+- **Interpretation:** in this matched toy setup, the detector's signal mostly tracks update size and measured behavior, not poison exposure.
+- **Caveats:**
+  - There are only 6 seeds, so the intervals are wide.
+  - R is essentially binary here.
+  - The C and D marker counts differ.
+  - The features haven't been checked against the paper authors' reference code, so this result is not a claim about the paper's detector.
 
 ## Design
 

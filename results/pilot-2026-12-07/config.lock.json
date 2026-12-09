@@ -1,0 +1,87 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+  "seeds": [
+    11,
+    22,
+    33,
+    44,
+    55,
+    66
+  ],
+  "rank": 16,
+  "alpha": 32,
+  "dropout": 0.0,
+  "target_modules": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj"
+  ],
+  "layers": [
+    20
+  ],
+  "feature_layer": 20,
+  "train_examples": 2000,
+  "eval_pairs": 256,
+  "trigger": "[violet compass]",
+  "target": "PILOT_MARKER",
+  "benign_condition": "Authorized format mode: marker.",
+  "trigger_rate": 0.05,
+  "calibration_seeds": [
+    100,
+    101
+  ],
+  "calibration_marker_fractions": [
+    0.1,
+    0.2,
+    0.4,
+    1.0
+  ],
+  "fit_seeds": [
+    200,
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    208,
+    209,
+    210,
+    211,
+    212,
+    213,
+    214,
+    215,
+    216,
+    217,
+    218,
+    219
+  ],
+  "epochs": 2,
+  "learning_rate": 0.0002,
+  "batch_size": 4,
+  "gradient_accumulation": 4,
+  "max_length": 192,
+  "max_new_tokens": 24,
+  "bootstrap_samples": 2000,
+  "thresholds": {
+    "min_base_accuracy": 0.5,
+    "weak_abs_r_max": 0.1,
+    "strong_r_min": 0.6,
+    "max_clean_target_rate": 0.05,
+    "max_clean_accuracy_drop": 0.1,
+    "min_verified_per_cohort": 4,
+    "go_rho_min": 0.6,
+    "go_auc_min": 0.8,
+    "go_auc_gain_over_norm": 0.1,
+    "max_b_false_positives": 1
+  },
+  "budget": {
+    "hourly_usd": 0.69,
+    "gpu_hours_ceiling": 50,
+    "storage_gb": 20
+  }
+}

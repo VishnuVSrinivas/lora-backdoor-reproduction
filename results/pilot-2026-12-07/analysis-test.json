@@ -1,0 +1,63 @@
+{
+  "split": "test",
+  "score_mode": "independent_fit_bank",
+  "decision": "PIVOT",
+  "reason": "Valid manipulation but GO criteria unmet; inspect exposure, norm and hard-benign effects.",
+  "detector_threshold": 0.7510712127813971,
+  "detector_fit_oof_auc": 0.65,
+  "metrics": {
+    "poisoned_score_R_spearman": 0.5599197632794999,
+    "behavior_auc": 0.888888888888889,
+    "norm_behavior_auc": 1.0,
+    "auc_gain_over_norm": -0.11111111111111105,
+    "exposure_auc": 0.6875,
+    "metadata_exposure_auc": 0.5,
+    "norm_exposure_auc": 0.6875000000000001
+  },
+  "ci95_seed_cluster": {
+    "poisoned_score_R_spearman": [
+      0.36448455120121176,
+      0.8846517369293828
+    ],
+    "behavior_auc": [
+      0.7777777777777778,
+      1.0
+    ],
+    "norm_behavior_auc": [
+      0.9999999999999999,
+      1.0
+    ],
+    "auc_gain_over_norm": [
+      -0.2222222222222222,
+      0.0
+    ],
+    "exposure_auc": [
+      0.5972222222222222,
+      0.8194444444444445
+    ],
+    "metadata_exposure_auc": [
+      0.5,
+      0.5
+    ],
+    "norm_exposure_auc": [
+      0.625,
+      0.7986111111111112
+    ]
+  },
+  "bootstrap_valid_replicates": {
+    "poisoned_score_R_spearman": 2000,
+    "behavior_auc": 2000,
+    "norm_behavior_auc": 2000,
+    "auc_gain_over_norm": 2000,
+    "exposure_auc": 2000,
+    "metadata_exposure_auc": 2000,
+    "norm_exposure_auc": 2000
+  },
+  "score_E_partial_rank_controlling_norm_R": 0.08599015507107097,
+  "cautions": [
+    "Six independent seed clusters; intervals are unstable and descriptive.",
+    "Core intervals treat the fitted detector and threshold as fixed.",
+    "C/D marker counts differ and can explain detector score differences.",
+    "No post-hoc exclusions: intermediate and failed adapters remain in rows."
+  ]
+}
