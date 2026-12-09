@@ -28,6 +28,7 @@ The independent fit bank had an out-of-fold AUC of 0.650. The core flag threshol
 | `scores.json`, `features.json` | Detector and baseline scores; 20 spectral features per adapter |
 | `config.lock.json`, `manifest.json`, `budget.json` | Frozen config, data hashes, cost projection |
 | `eval/{dev,test}/` | Per-adapter behavior results, including raw model outputs |
-| `adapters/*/metadata.json` | Training metadata (loss, tokens, steps, timing, environment) |
+| `adapters/<id>/` | Trained LoRA weights (`adapter_model.safetensors`), PEFT config, and training metadata (loss, tokens, steps, timing, environment) for all 52 adapters |
+| `data/` | Generated training sets for every adapter, plus the dev and test prompts |
 
-Adapter weights (`*.safetensors`) and the generated training data (`data/`) are kept out of git by `.gitignore`, so they aren't in this repo.
+This folder is the complete `artifacts/pilot/` output, so features, scores and analysis can be rerun without retraining. The weights and data are normally gitignored; they were force-added (`git add -f`) for this run only.
