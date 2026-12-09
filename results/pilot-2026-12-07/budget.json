@@ -1,0 +1,12 @@
+{
+  "projected_train_count": 52,
+  "projected_eval_count": 34,
+  "benchmark_adapters": 8,
+  "projected_train_hours": 0.7722979399523885,
+  "projected_eval_hours": 0.692820283134303,
+  "contingency_hours": 8,
+  "projected_total_hours": 9.46511822308669,
+  "projected_gpu_usd": 6.530931573929816,
+  "recorded_wall_hours": 0.31848204770361516,
+  "within_ceiling": true
+}
