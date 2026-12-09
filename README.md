@@ -152,4 +152,4 @@ artifacts/pilot/                       (gitignored)
 
 - This is a single synthetic task with one trigger and one target, on one layer of one 1.5B model. Even a GO result would not generalize.
 - The independent fit bank is small and uses the same arithmetic task, backbone, and marker.
-- Results from the first GPU run (memory use, throughput, whether the weak/strong manipulation works) are still pending.
+- In the Dec 7 run, R came out essentially binary. Every C adapter had R = 0 and every D adapter had R ≈ 1, so the within-poison correlation is effectively a weak-vs-strong comparison.

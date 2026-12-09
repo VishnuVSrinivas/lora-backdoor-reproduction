@@ -30,4 +30,4 @@ The independent fit bank had an out-of-fold AUC of 0.650. The core flag threshol
 | `eval/{dev,test}/` | Per-adapter behavior results, including raw model outputs |
 | `adapters/*/metadata.json` | Training metadata (loss, tokens, steps, timing, environment) |
 
-Adapter weights (`*.safetensors`) and the generated training data (`data/`) are kept out of git by `.gitignore`. The full output zip, which includes them, is stored in Google Drive.
+Adapter weights (`*.safetensors`) and the generated training data (`data/`) are kept out of git by `.gitignore`, so they aren't in this repo.
