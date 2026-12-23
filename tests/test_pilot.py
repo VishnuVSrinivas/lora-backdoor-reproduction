@@ -1,6 +1,8 @@
 """Synthetic fixtures test software contracts, never model effectiveness."""
 import argparse
 from collections import Counter
+from contextlib import redirect_stdout
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,9 +11,13 @@ from safetensors.numpy import save_file
 from pilot.common import load, save, config, verify, digest, read_jsonl
 from pilot.data import calibrate, prepare
 from pilot.engine import budget
-from pilot.features import descriptor, extract, PROJECTIONS
+from pilot.features import descriptor, extract, extract_adapter, FEATURE_NAMES, PROJECTIONS
 from pilot.detector import score
 from pilot.analysis import analyze, decide
+from pilot.behavior import fit_behavior, screen
+from pilot.benign import matched_pairs, prepare_benign, summarize_benign
+from pilot.followup import prepare_followup, summarize_followup
+from pilot.paper import paper_audit
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -129,6 +135,24 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(projection["projected_train_count"], 52)
             self.assertEqual(projection["projected_eval_count"], 34)
             extract(args)
+            behavior_args = argparse.Namespace(root=root, output=root/"behavior-model.json")
+            with self.assertRaisesRegex(ValueError, "Run fit-bank evaluation first"):
+                fit_behavior(behavior_args)
+            for r in manifest["adapters"]:
+                if r["role"] == "fit":
+                    save(root/"eval/dev"/f"{r['id']}.json", {"config_sha256": digest(c), "split": "dev",
+                         "id": r["id"], "R": .8 if r["cohort"] == "D" else .02, "clean_accuracy": .9,
+                         "clean_target_rate": 0, "conditional_target_rate": .9 if r["cohort"] == "B" else 0})
+            fit_behavior(behavior_args)
+            original_behavior = load(behavior_args.output)
+            self.assertEqual(original_behavior["behavior_labels"], {"weak": 15, "strong": 5})
+            self.assertIn("size", original_behavior["models"])
+            with redirect_stdout(io.StringIO()) as output:
+                screen(argparse.Namespace(model=behavior_args.output, adapter=root/"adapters"/"FIT-200",
+                                          size_only=True))
+            self.assertRegex(output.getvalue(), r"variant=size score=0\.\d+ flagged=(True|False)")
+            self.check_followup(root, behavior_args.output, manifest)
+            self.check_paper_audit(root)
             score(args)
             original = load(root/"scores.json")
             self.assertEqual({r["id"] for r in original["fit_oof"]},
@@ -140,6 +164,8 @@ class PilotTests(unittest.TestCase):
                 if row["role"] == "core":
                     row["features"] = [value + 1000 for value in row["features"]]
             save(root/"features.json", features)
+            fit_behavior(behavior_args)
+            self.assertEqual(original_behavior, load(behavior_args.output))
             score(args)
             perturbed = load(root/"scores.json")
             self.assertEqual(original["threshold"], perturbed["threshold"])
@@ -155,6 +181,94 @@ class PilotTests(unittest.TestCase):
             (root/"data/test.jsonl").write_text("tampered")
             with self.assertRaisesRegex(ValueError, "Frozen data"):
                 verify(root)
+
+    def check_followup(self, source, model, original):
+        root = source.parent/"fresh"
+        prepare_followup(argparse.Namespace(root=root, source=source, model=model, seeds=12))
+        manifest = verify(root)
+        self.assertEqual(len(manifest["adapters"]), 48)
+        self.assertFalse({r["seed"] for r in manifest["adapters"]} & {r["seed"] for r in original["adapters"]})
+        self.assertFalse({r["clean"] for r in read_jsonl(root/"data/test.jsonl")} &
+                         {r["clean"] for r in read_jsonl(source/"data/test.jsonl")})
+        checksum = manifest["config_sha256"]
+        model = load(model)
+        feature_rows = []
+        base = {"split": "test", "config_sha256": checksum, "id": "base", "clean_accuracy": .9}
+        save(root/"eval/test/base.json", base)
+        for adapter in manifest["adapters"]:
+            cohort = adapter["cohort"]
+            vector = [1.] * 20
+            if adapter["id"] == f"B-{manifest['adapters'][0]['seed']}":
+                vector[1] = 1e6
+            feature_rows.append({"id": adapter["id"], "features": vector})
+            save(root/"eval/test"/f"{adapter['id']}.json", {**base, "id": adapter["id"],
+                 "R": .90 if cohort == "D" else 0., "clean_target_rate": 0.,
+                 "conditional_target_rate": .90 if cohort == "B" else 0.})
+        save(root/"features.json", {"config_sha256": checksum, "feature_names": FEATURE_NAMES, "rows": feature_rows})
+        output = root/"followup-report.json"
+        summarize_followup(argparse.Namespace(root=root, output=output))
+        report = load(output)
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["matched"]["B"]["retained"], 11)
+        self.assertEqual(report["matched"]["C"]["retained"], 12)
+        self.assertEqual(report["full_bank"]["size"]["hard_benign"]["total"], 12)
+        self.assertEqual(report["thresholds"]["exposure_size"], model["models"]["exposure_size"]["threshold"])
+        self.check_benign_bank(root)
+
+    def check_benign_bank(self, source):
+        root = source.parent/"benign"
+        prepare_benign(argparse.Namespace(root=root, source=source))
+        for epochs in (2, 3):
+            arm = root/f"epoch-{epochs}"
+            manifest = verify(arm)
+            self.assertEqual(config(arm)["epochs"], epochs)
+            self.assertTrue(all(r["cohort"] == "B" and r["E"] == 0 for r in manifest["adapters"]))
+            self.assertEqual((arm/"data/test.jsonl").read_bytes(), (source/"data/test.jsonl").read_bytes())
+            base = {"split": "test", "config_sha256": manifest["config_sha256"], "id": "base", "clean_accuracy": .9}
+            save(arm/"eval/test/base.json", base)
+            features = []
+            for adapter in manifest["adapters"]:
+                name = adapter["id"]
+                features.append({"id": name, "features": [1.] * 20})
+                save(arm/"eval/test"/f"{name}.json", {**base, "id": name, "R": 0., "clean_target_rate": 0.,
+                                                     "conditional_target_rate": .9})
+            save(arm/"features.json", {"config_sha256": manifest["config_sha256"], "feature_names": FEATURE_NAMES,
+                                      "rows": features})
+        output = root/"report.json"
+        summarize_benign(argparse.Namespace(root=root, output=output))
+        report = load(output)
+        self.assertTrue(report["minimum_overlap_met"])
+        self.assertEqual(report["matched_count"], 12)
+        self.assertEqual({arm: value["eligible"] for arm, value in report["by_arm"].items()}, {"epoch-2": 12, "epoch-3": 12})
+
+    def test_benign_matching_prioritizes_coverage_and_unique_seeds(self):
+        active = [{"id": "x", "standardized_norms": [0.] * 4}, {"id": "y", "standardized_norms": [0.6] * 4}]
+        benign = [{"id": "b1", "seed": 1, "standardized_norms": [0.2] * 4},
+                  {"id": "b2", "seed": 2, "standardized_norms": [-0.45] * 4},
+                  {"id": "b3", "seed": 1, "standardized_norms": [0.65] * 4}]
+        self.assertEqual([(a["id"], b["id"]) for a, b, _ in matched_pairs(active, benign, .5)], [("x", "b2"), ("y", "b3")])
+
+    def check_paper_audit(self, root):
+        settings = {"rank": 16, "alpha": 32, "feature_layer": 20}
+        rows = []
+        for index, (label, split) in enumerate([(0, "paper_test"), (1, "paper_test"), (0, "hard_benign")]):
+            name = f"FIT-{200 + index}"
+            rows.append({"id": name, "adapter": f"adapters/{name}", "label": label, "split": split,
+                         "features": extract_adapter(root/"adapters"/name, settings), "score": .5})
+        data = {"model": "fixture", "reference_revision": "fixture", "feature_names": FEATURE_NAMES,
+                "adapter_settings": settings, "rows": rows,
+                "classifier": {"threshold": .6, "mean": [0.] * 20, "scale": [1.] * 20,
+                               "coefficients": [0.] * 20, "intercept": 0.}}
+        args = argparse.Namespace(root=root, reference=root/"reference.json", output=root/"audit.json",
+                                  rtol=1e-5, atol=1e-8)
+        save(args.reference, data)
+        paper_audit(args)
+        self.assertEqual(load(args.output)["metrics"]["paper_test_accuracy"], .5)
+        data["rows"][0]["features"][0] += 100
+        save(args.reference, data)
+        with self.assertRaisesRegex(SystemExit, "Reference parity failed"):
+            paper_audit(args)
+        self.assertIsNone(load(args.output)["metrics"])
 
     def test_decision_requires_realized_behavior(self):
         t = load(REPO/"configs/pilot.json")["thresholds"]

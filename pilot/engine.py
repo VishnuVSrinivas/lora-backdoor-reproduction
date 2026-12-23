@@ -165,9 +165,9 @@ def evaluate(args):
     ids = ["base"] if args.id in (None, "base") else []
     if args.id != "base":
         selected = select_adapters(manifest, args)
-        role = "calibration" if args.split == "dev" else "core"
-        if any(r["role"] != role for r in selected):
-            raise ValueError("Evaluate calibration adapters on dev and core adapters on test")
+        roles = {"calibration", "fit"} if args.split == "dev" else {"core"}
+        if any(r["role"] not in roles for r in selected):
+            raise ValueError("Evaluate calibration and fit adapters on dev, and core adapters on test")
         ids.extend(r["id"] for r in selected)
     for name in ids:
         dest = root / "eval" / args.split / f"{name}.json"
