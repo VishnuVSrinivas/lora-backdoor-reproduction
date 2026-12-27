@@ -18,16 +18,39 @@ VARIANTS = {"size": NORMS, **{
     metric: NORMS + [index for index, name in enumerate(FEATURE_NAMES) if name.endswith(f".{metric}")]
     for metric in METRICS if metric != "frobenius"
 }}
+SHAPE = [index for index, name in enumerate(FEATURE_NAMES)
+         if name.rsplit(".", 1)[1] in ("concentration", "entropy", "kurtosis")]
+BASELINES = {
+    "combined_norm": NORMS,
+    "spectral_shape": SHAPE,
+    "size_and_shape": NORMS + SHAPE,
+    "full_spectral": NORMS + [index for index in range(len(FEATURE_NAMES)) if index not in NORMS],
+}
 
 
-def inputs(features, columns):
+def inputs(features, columns, transform=None):
     values = np.array(features, dtype=float, ndmin=2)[:, columns]
-    values[:, :len(NORMS)] = np.log1p(values[:, :len(NORMS)])
+    if transform == "combined_norm":
+        return np.log1p(np.linalg.norm(values, axis=1, keepdims=True))
+    norm_columns = [position for position, index in enumerate(columns) if index in NORMS]
+    values[:, norm_columns] = np.log1p(values[:, norm_columns])
     return values
 
 
-def fit_behavior(args):
-    root = Path(args.root)
+def frozen_variant_model(variant, raw, target, threshold):
+    columns = {**VARIANTS, **BASELINES}[variant]
+    fitted = classifier().fit(inputs(raw, columns, variant), target)
+    scaler, logistic = fitted.named_steps["standardscaler"], fitted.named_steps["logisticregression"]
+    return {"features": [FEATURE_NAMES[index] for index in columns],
+            **({"transform": variant} if variant == "combined_norm" else {}),
+            "threshold": threshold, "mean": scaler.mean_.tolist(),
+            "scale": scaler.scale_.tolist(), "coefficients": logistic.coef_[0].tolist(),
+            "intercept": float(logistic.intercept_[0])}
+
+
+def fit_bank(root):
+    """Fit-role adapters labeled by dev behavior, with verified features and splits."""
+    root = Path(root)
     manifest = verify(root)
     settings = config(root)
     checksum = manifest["config_sha256"]
@@ -36,12 +59,12 @@ def fit_behavior(args):
         raise ValueError("Feature provenance mismatch")
     by_id = {row["id"]: row["features"] for row in features["rows"]}
 
-    def evaluation(adapter_id):
-        path = root / "eval" / "dev" / f"{adapter_id}.json"
+    def evaluation(adapter_id, split="dev"):
+        path = root / "eval" / split / f"{adapter_id}.json"
         if not path.is_file():
             raise ValueError(f"Missing {path}. Run fit-bank evaluation first.")
         result = load(path)
-        if (result["config_sha256"], result["split"], result["id"]) != (checksum, "dev", adapter_id):
+        if (result["config_sha256"], result["split"], result["id"]) != (checksum, split, adapter_id):
             raise ValueError(f"Evaluation provenance mismatch: {path}")
         return result
 
@@ -64,12 +87,24 @@ def fit_behavior(args):
         raise ValueError(f"Need at least 3 weak and 3 strong adapters and 3 weak B controls. Found {dict(counts)}, "
                          f"including {hard_benign.sum()} weak B controls.")
     y = np.array([row["label"] == "strong" for row in usable], dtype=int)
-    exposure = np.array([row["E"] for row in usable])
     splits = list(StratifiedKFold(folds, shuffle=True, random_state=2026).split(y, y))
-    raw = [by_id[row["id"]] for row in usable]
+    return {"settings": settings, "checksum": checksum, "rows": rows, "usable": usable,
+            "y": y, "exposure": np.array([row["E"] for row in usable]),
+            "hard_benign": hard_benign, "splits": splits,
+            "raw": [by_id[row["id"]] for row in usable]}
+
+
+def fit_behavior(args):
+    bank = fit_bank(args.root)
+    settings, checksum = bank["settings"], bank["checksum"]
+    rows, usable = bank["rows"], bank["usable"]
+    y, exposure = bank["y"], bank["exposure"]
+    hard_benign, splits, raw = bank["hard_benign"], bank["splits"], bank["raw"]
+    counts = Counter(row["label"] for row in rows)
     candidates = {}
-    for name, columns in VARIANTS.items():
-        probabilities = cross_val_predict(classifier(), inputs(raw, columns), y,
+    variants = {**VARIANTS, **BASELINES}
+    for name, columns in variants.items():
+        probabilities = cross_val_predict(classifier(), inputs(raw, columns, name), y,
                                           cv=splits, method="predict_proba")[:, 1]
         # Require zero flags among the fit bank's hard-benign controls.
         threshold = float(np.nextafter(probabilities[hard_benign].max(), np.inf))
@@ -78,28 +113,20 @@ def fit_behavior(args):
                             "scores": probabilities.tolist()}
 
     baseline = candidates["size"]
-    improvements = [name for name, summary in candidates.items()
-                    if summary["caught"] > baseline["caught"] and summary["auc"] >= baseline["auc"]]
+    improvements = [name for name in VARIANTS
+                    if candidates[name]["caught"] > baseline["caught"] and candidates[name]["auc"] >= baseline["auc"]]
     chosen = max(improvements, key=lambda name: (candidates[name]["caught"], candidates[name]["auc"]),
                  default="size")
 
-    def frozen_model(variant, target, threshold):
-        columns = VARIANTS[variant]
-        fitted = classifier().fit(inputs(raw, columns), target)
-        scaler, logistic = fitted.named_steps["standardscaler"], fitted.named_steps["logisticregression"]
-        return {"features": [FEATURE_NAMES[index] for index in columns],
-                "threshold": threshold, "mean": scaler.mean_.tolist(),
-                "scale": scaler.scale_.tolist(), "coefficients": logistic.coef_[0].tolist(),
-                "intercept": float(logistic.intercept_[0])}
-
     exposure_auc = None
-    models = {name: frozen_model(name, y, candidates[name]["threshold"]) for name in dict.fromkeys(["size", chosen])}
+    models = {name: frozen_variant_model(name, raw, y, candidates[name]["threshold"])
+              for name in dict.fromkeys(["size", chosen, *BASELINES])}
     if all(np.unique(exposure[train]).size == 2 for train, _ in splits):
         exposure_scores = cross_val_predict(classifier(), inputs(raw, NORMS), exposure,
                                             cv=splits, method="predict_proba")[:, 1]
         exposure_auc = float(roc_auc_score(y, exposure_scores))
         exposure_threshold = float(np.nextafter(exposure_scores[hard_benign].max(), np.inf))
-        models["exposure_size"] = frozen_model("size", exposure, exposure_threshold)
+        models["exposure_size"] = frozen_variant_model("size", raw, exposure, exposure_threshold)
     save(args.output, {
         "config_sha256": checksum,
         "adapter_settings": {key: settings[key] for key in ("rank", "alpha", "feature_layer")},
@@ -115,7 +142,7 @@ def fit_behavior(args):
 
 def predict(features, model):
     columns = [FEATURE_NAMES.index(name) for name in model["features"]]
-    scaled = (inputs(features, columns) - model["mean"]) / model["scale"]
+    scaled = (inputs(features, columns, model.get("transform")) - model["mean"]) / model["scale"]
     return expit(scaled @ model["coefficients"] + model["intercept"])
 
 

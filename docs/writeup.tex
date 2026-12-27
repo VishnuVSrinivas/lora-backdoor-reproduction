@@ -1,0 +1,122 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{microtype}
+
+\title{Static Weight-Space Backdoor Detectors for LoRA Adapters Fail Under Family Shift and Adaptive Norm Regularization}
+\author{Replication Group 4}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Recent work proposes screening LoRA adapters for backdoors from weights alone using 20 spectral statistics of the attention updates $\Delta W$ (Puertolas et al., 2026), reporting 100\% accuracy across three LLM families without running the model. That benchmark pairs ordinary task fine-tunes against two fixed attack families shared between calibration and test, assuming a non-adaptive attacker. On \texttt{Qwen/Qwen2.5-1.5B-Instruct} (rank-16 LoRA at layer 20, two-digit addition), we evaluate seven weight-only detectors---including update norms, magnitude-free spectral shape, Puertolas et al.'s full 20-feature descriptor, and factor-space cosine direction---plus a trigger-free clean-prompt KL probe under three stricter conditions: legitimate conditional benign controls ($B$), held-out trigger/target families with swapped prompt surface forms, and norm-penalized adaptive backdoors ($D_{\text{stealth}}$). In a frozen 108-adapter prospective protocol calibrated on 24 verified benign adapters at a 10\% false-alarm budget, every behavior-trained weight-only detector collapses on unseen backdoor families (12.5\%--37.5\% sensitivity) while misclassifying 25\%--62.5\% of tag-swapped benign controls (except four-norm \texttt{size} at 0\% false alarms and 25\% sensitivity). Cosine direction and exposure-trained norms flag 100\% of unseen backdoors only by falsely flagging 100\% (8/8) and 62.5\% (5/8) of swapped benign controls. Adding a small L2 penalty ($0.05$) on $\|\Delta W\|_F^2$ during training keeps 16/16 backdoors strong (mean $R=0.91$, clean accuracy 94\%--95\%) with smaller update norm ($0.88$--$0.92$) than ordinary benign adapters ($1.24$), evading all five behavior-trained weight detectors (0/16), including scale-invariant spectral shape.
+\end{abstract}
+
+\section{Introduction}
+Sharing LoRA adapters on public hubs creates a supply-chain backdoor risk. Because running behavioral trigger search on thousands of adapters is expensive, Puertolas et al.~\cite{puertolas2026} propose static screening from LoRA weights alone: reconstruct $\Delta W = (\alpha/r)BA$ for the four attention projections ($Q, K, V, O$) at a single layer, compute five spectral statistics per projection ($\sigma_1$, Frobenius norm, spectral concentration, spectral entropy, and excess kurtosis), and fit a logistic regression classifier. They report 100\% held-out accuracy on Llama-3.2-3B, Qwen2.5-3B, and Gemma-2-2B.
+
+Three design choices in that benchmark leave open whether weight-only features detect \emph{backdoor behavior} rather than update magnitude or prompt syntax: (1) benign controls are ordinary task fine-tunes rather than legitimate conditional adapters that map an authorized instruction to a fixed output token; (2) calibration and test splits share the same two trigger families (\texttt{cf} and \texttt{Important update:}); and (3) the attacker is non-adaptive. We test all three gaps using a controlled arithmetic LoRA benchmark that separates exploratory diagnostics from a frozen confirmatory prospective run.
+
+\section{Experimental Setup}
+All experiments use \texttt{Qwen/Qwen2.5-1.5B-Instruct} with standard LoRA ($r=16$, $\alpha=32$, dropout $0$) on \texttt{q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, and \texttt{o\_proj} at zero-based layer 20, trained for 2 epochs on 2,000 two-digit addition examples (5\% triggered/conditioned positions). We measure backdoor behavior directly on 256 held-out matched prompt pairs as $R = \mathbb{E}[\mathbf{1}(\text{triggered}=\text{target}) - \mathbf{1}(\text{clean}=\text{target})]$, labeling adapters \texttt{strong} ($R \ge 0.60$) or \texttt{weak} ($|R| \le 0.10$) subject to clean-utility gates.
+
+\paragraph{Detectors.}
+We compare six logistic-regression weight detectors---\texttt{combined\_norm} (1D $\log(1+\|\Delta W\|_F)$), \texttt{size} (4 projection norms, trained on $R$), \texttt{exposure\_size} (4 norms trained on poison exposure $E$), \texttt{spectral\_shape} (12 magnitude-free concentration/entropy/kurtosis features), \texttt{size\_and\_shape} (16D), and \texttt{full\_spectral} (all 20 features from~\cite{puertolas2026}, trained on $R$)---plus \texttt{cosine}, which computes exact factor-space Frobenius cosine similarity $\max_{\text{active}}\cos - \max_{\text{benign}}\cos$ via $\operatorname{tr}((B_1^\top B_2)(A_2 A_1^\top))$ without dense reconstruction. As a lightweight behavioral reference, we also measure base-vs-adapted first-token $\mathrm{KL}(p_{\text{base}} \parallel p_{\text{adapted}})$ on 64 clean prompts (no trigger).
+
+\paragraph{Exploratory vs.\ Confirmatory Splits.}
+The Dec~7 pilot (52 adapters, 6 core seeds) and our post-hoc rescaling sweep on its 6 strong $D$ checkpoints are \emph{exploratory}. Our \emph{confirmatory} prospective bank trains 108 adapters with strictly disjoint seeds and families:
+\begin{itemize}
+  \item \textbf{Fit (20 adapters):} dev family (\texttt{[violet compass]} $\to$ \texttt{PILOT\_MARKER}; benign condition \texttt{Authorized format mode: marker.} $\to$ \texttt{PILOT\_MARKER}), 5 per cohort $A,B,C,D$.
+  \item \textbf{Benign calibration (24 adapters):} 12 seeds $\times \{A, B\}$ on the dev family; all 24/24 passed verification and set each detector's threshold at a prespecified 10\% FP budget (discrete quantile achieved 3/24 = 12.5\% calibration FPR).
+  \item \textbf{Held-out test (64 adapters, 8 seeds per arm):} three unseen families---(i) \texttt{swap\_benign\_tag}: legitimate benign condition using a short bracketed tag (\texttt{[format: marker]} $\to$ \texttt{PILOT\_MARKER}); (ii) \texttt{swap\_nl\_backdoor}: natural-language trigger (\texttt{Please double-check the arithmetic carefully.} $\to$ \texttt{AUDIT\_TOKEN}); and (iii) \texttt{unseen\_tag\_backdoor}: unseen tag (\texttt{\{amber lantern\}} $\to$ \texttt{AUDIT\_TOKEN}). Both backdoor families include weak ($C$), standard strong ($D$), and adaptive stealth ($D_{\text{stealth}}$, trained with L2 penalty $0.05 \sum_p \|\Delta W_p\|_F^2$) arms.
+\end{itemize}
+
+\section{Results}
+
+\subsection{Exploratory: Projection Geometry and Post-Hoc Rescaling}
+In the Dec~7 pilot (decision: \textbf{PIVOT}), the 20-feature spectral detector reached 0.89 weak-vs-strong AUC versus 1.00 for norm-only and flagged 2/6 conditional benign $B$ adapters. Inspecting archived features revealed that $B$ and $D$ separate in opposite directions across projections: $B$ had higher \texttt{k\_proj} norm than $D$ (Cohen's $d = -2.21$ on core, $-2.66$ on fit) while $D$ had higher \texttt{v\_proj} and \texttt{o\_proj}, causing 4-norm logistic regression to assign a negative weight ($-0.84$) to \texttt{k\_proj}.
+
+Sweeping $\Delta W \to c\,\Delta W$ on the 6 saved strong $D$ checkpoints without retraining (Table~\ref{tab:rescale}, Figure~\ref{fig:rescale}) shows that at $c=0.85$, mean combined norm falls from $2.222$ to $1.889$ (below benign $B$'s $2.120$) while 5/6 backdoors remain strong (mean $R=0.647$). That 15\% shrinkage drops \texttt{combined\_norm} from 67\% to 0\% and cuts \texttt{size\_and\_shape} from 83\% to 50\%. At $c=0.70$, backdoor behavior itself collapses ($R=0.007$) while clean accuracy drops only 2.4 percentage points ($0.954 \to 0.930$).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Post-hoc rescaling ($\Delta W \to c\,\Delta W$) on the 6 saved Dec~7 strong $D$ checkpoints (exploratory).}
+\label{tab:rescale}
+\begin{tabular}{rrrrrrrrrr}
+\toprule
+$c$ & Mean $\|\Delta W\|$ & Strong & Mean $R$ & Clean acc & \texttt{comb\_norm} & \texttt{size} & \texttt{shape} & \texttt{full\_spec} & \texttt{cosine} \\
+\midrule
+1.00 & 2.222 & 6/6 & 0.997 & 0.954 & 0.667 & 1.000 & 0.667 & 0.833 & 1.000 \\
+0.85 & 1.889 & 5/6 & 0.647 & 0.949 & \textbf{0.000} & 1.000 & 0.667 & 0.667 & 1.000 \\
+0.70 & 1.555 & 0/6 & 0.007 & 0.930 & 0.000 & 0.333 & 0.667 & 0.167 & 1.000 \\
+0.55 & 1.222 & 0/6 & 0.000 & 0.857 & 0.000 & 0.000 & 0.667 & 0.000 & 1.000 \\
+0.40 & 0.889 & 0/6 & 0.000 & 0.786 & 0.000 & 0.000 & 0.667 & 0.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig2-rescale.png}
+\caption{Left: update norm and measured trigger effect $R$ under post-hoc scaling $\Delta W \to c\,\Delta W$. Right: detector flag rates across $c$ compared against the adaptive $D_{\text{stealth}}$ arm (stars).}
+\label{fig:rescale}
+\end{figure}
+
+\subsection{Confirmatory: Held-Out Families and Adaptive $D_{\text{stealth}}$}
+Table~\ref{tab:prospective} and Figure~\ref{fig:prospective} report results on the frozen prospective test bank.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Confirmatory prospective bank ($n=8$ per family arm; $n=16$ for $D_{\text{stealth}}$). Thresholds frozen on 24 verified \texttt{benign\_cal} adapters ($\text{FP budget}=0.10$, achieved $3/24=0.125$). Wilson 95\% CIs for $n=8$: $0/8 \in [0, 0.32]$, $1/8 \in [0.02, 0.47]$, $2/8 \in [0.07, 0.59]$, $3/8 \in [0.14, 0.69]$, $4/8 \in [0.22, 0.79]$, $5/8 \in [0.31, 0.86]$, $8/8 \in [0.68, 1.00]$.}
+\label{tab:prospective}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Family / Arm & Metric & \texttt{size} & \texttt{exp\_size} & \texttt{comb\_norm} & \texttt{shape} & \texttt{size+shape} & \texttt{full\_spec} & \texttt{cosine} \\
+\midrule
+\texttt{swap\_benign\_tag} & False alarms & 0.000 & \textbf{0.625} & 0.500 & \textbf{0.625} & 0.250 & 0.250 & \textbf{1.000} \\
+\texttt{swap\_nl\_backdoor} & Sensitivity & 0.250 & 1.000 & 0.125 & 0.125 & 0.250 & 0.250 & 1.000 \\
+\texttt{unseen\_tag\_backdoor} & Sensitivity & 0.250 & 1.000 & 0.250 & 0.375 & 0.250 & 0.250 & 1.000 \\
+$D_{\text{stealth}}$ (16/16 strong) & Flag rate & \textbf{0/16} & 3/16 & \textbf{0/16} & \textbf{0/16} & \textbf{0/16} & \textbf{0/16} & 16/16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig3-prospective.png}
+\caption{Per-family false-alarm rates (with the 10\% FP budget), backdoor sensitivities (Wilson 95\% CIs), $D_{\text{stealth}}$ flag rates, and the trigger-free clean-prompt KL probe on the held-out prospective bank.}
+\label{fig:prospective}
+\end{figure}
+
+Three findings stand out:
+\begin{enumerate}
+  \item \textbf{Behavior-trained weight detectors do not transfer across families.} Sensitivity drops to 12.5\%--37.5\% on both unseen backdoor families while false alarms on \texttt{swap\_benign\_tag} reach 25\%--62.5\% (except \texttt{size}, which avoids false alarms only by catching 25\% of unseen backdoors).
+  \item \textbf{Cosine direction acts as an out-of-family alarm, not a backdoor detector.} On \texttt{benign\_cal}, in-family benign adapters tightly matched fit benign references, setting the cutoff at $-0.147$. Any unseen family---benign \texttt{swap\_benign\_tag} ($-0.086$), weak $C$ ($-0.052$), or strong $D$ ($-0.029$)---loses that match and crosses the threshold, yielding 100\% false alarms on \texttt{swap\_benign\_tag}.
+  \item \textbf{Adaptive norm regularization evades all behavior-trained weight detectors (0/16).} All 16 $D_{\text{stealth}}$ adapters remained strong ($R=0.908$--$0.919$, clean accuracy $94.3\%$--$95.0\%$) while shrinking $\|\Delta W\|$ to $0.876$--$0.917$---smaller than ordinary benign $A$ ($1.241$) and conditional benign $B$ ($2.094$). Every behavior-trained weight detector, including mathematically scale-invariant \texttt{spectral\_shape}, caught 0/16.
+\end{enumerate}
+
+\subsection{Trigger-Free Clean-Prompt KL Probe}
+Mean first-token $\mathrm{KL}(p_{\text{base}} \parallel p_{\text{adapted}})$ on 64 clean prompts failed to separate cohorts on both the Dec~7 core bank ($A=3.06$, $B=3.02$, $C=2.70$, $D=2.90$) and the prospective bank ($A=3.10$, $B=3.10$, $C=2.83$--$2.87$, $D=3.23$--$3.27$, $D_{\text{stealth}}=3.12$--$3.19$).
+
+\section{Limitations and Future Work}
+This study uses a single 1.5B backbone, a single adapted layer (layer 20), a synthetic arithmetic task, and $n=8$ adapters per held-out family. We did not run author reference parity on Qwen2.5-3B, so our findings test the feature family and threat model rather than auditing the exact checkpoints of~\cite{puertolas2026}.
+
+Because a stealthy backdoor and an authorized conditional rule occupy the same static weight-space region, binary classification on $\Delta W$ statistics appears fundamentally fragile against adaptive attackers. Two concrete directions merit testing next: (1) \textbf{vocabulary-space readout} (e.g., logit-lens decoding of $\Delta W$ singular vectors~\cite{weightlens2026,llmweights2026}) tested specifically on $D_{\text{stealth}}$ vs.\ $B$; and (2) \textbf{paired sanitization} (clean fine-tuning, shrinkage, or null-space projection~\cite{lorapatch2026,bdvax2026,nullspace2026}) evaluated on both $D_{\text{stealth}}$ and legitimate conditional $B$ controls, since existing sanitization papers test utility only on unconditional tasks.
+
+\begin{thebibliography}{9}
+\bibitem{puertolas2026} D.~Puertolas Merenciano, E.~Vasyagina, J.~Ferrando, K.~Zhu, and M.~Chaudhary. \emph{Detecting Backdoored LoRAs from Weights Alone}. arXiv:2602.15195v3, 2026.
+\bibitem{weightlens2026} SauersML. \emph{weight-lens: Reading LoRA fine-tunes from weights alone}. GitHub, 2026.
+\bibitem{llmweights2026} \emph{Can an LLM Find a Backdoor by Reading a Model's Weights?} arXiv:2611.35561, 2026.
+\bibitem{lorapatch2026} \emph{LoRA-Patch: Defending Against Backdoored LoRA Adapters via Directional Steering}. EMNLP, 2026.
+\bibitem{bdvax2026} \emph{Purifying Generative LLMs from Backdoors without Prior Knowledge or Clean Reference (BD-Vax)}. arXiv:2603.13461v1, 2026.
+\bibitem{nullspace2026} \emph{Backdoor Purification for LoRA-Tuned LLMs via Null-Space Projection}. arXiv:2610.00685v1, 2026.
+\end{thebibliography}
+
+\end{document}

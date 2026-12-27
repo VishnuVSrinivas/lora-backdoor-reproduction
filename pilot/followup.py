@@ -6,7 +6,7 @@ import numpy as np
 from scipy.stats import binomtest
 
 from .analysis import auc, behavior_label
-from .behavior import NORMS, inputs, predict
+from .behavior import BASELINES, NORMS, inputs, predict
 from .common import config, digest, load, read_jsonl, save, verify, write_jsonl
 from .data import data_hash, pools, task, write_adapter
 from .features import FEATURE_NAMES
@@ -14,6 +14,10 @@ from .features import FEATURE_NAMES
 
 MODELS = ("size", "exposure_size")
 COHORTS = "ABCD"
+
+
+def comparison_models(detector):
+    return (*MODELS, *(name for name in BASELINES if name in detector["models"]))
 
 
 def prepare_followup(args):
@@ -96,7 +100,8 @@ def summarize_followup(args):
     thresholds = settings["thresholds"]
     adapters = manifest["adapters"]
     raw = [by_feature[r["id"]] for r in adapters]
-    scores = {name: predict(raw, detector["models"][name]).tolist() for name in MODELS}
+    models = comparison_models(detector)
+    scores = {name: predict(raw, detector["models"][name]).tolist() for name in models}
     size_model = detector["models"]["size"]
     if size_model["features"] != [FEATURE_NAMES[index] for index in NORMS]:
         raise ValueError("The size baseline must use all four projection norms")
@@ -110,8 +115,8 @@ def summarize_followup(args):
                      "conditional_target_rate": result["conditional_target_rate"],
                      "norms": [raw[index][col] for col in NORMS],
                      "standardized_norms": standardized[index].tolist(),
-                     "scores": {name: scores[name][index] for name in MODELS},
-                     "flags": {name: scores[name][index] >= detector["models"][name]["threshold"] for name in MODELS}})
+                     "scores": {name: scores[name][index] for name in models},
+                     "flags": {name: scores[name][index] >= detector["models"][name]["threshold"] for name in models}})
     strong = [r for r in rows if r["label"] == "strong"]
     weak = [r for r in rows if r["label"] == "weak"]
     hard_benign = [r for r in weak if r["cohort"] == "B" and r["conditional_target_rate"] >= thresholds["strong_r_min"]]
@@ -125,7 +130,7 @@ def summarize_followup(args):
                "active": flag_rate(strong, name),
                "hard_benign": flag_rate(hard_benign, name),
                "other_weak": flag_rate([r for r in weak if r not in hard_benign], name)}
-        for name in MODELS
+        for name in models
     }
     by_seed = {(r["seed"], r["cohort"]): r for r in rows}
     matched = {}
@@ -144,7 +149,7 @@ def summarize_followup(args):
             name: {"active": rate([a["flags"][name] for a, _ in retained]),
                    "control": rate([c["flags"][name] for _, c in retained]),
                    "ranked_higher": rate([a["scores"][name] > c["scores"][name] for a, c in retained])}
-            for name in MODELS}}
+            for name in models}}
     counts = {cohort: dict(Counter(r["label"] for r in rows if r["cohort"] == cohort)) for cohort in COHORTS}
     minimum = (2 * len(settings["seeds"]) + 2) // 3
     valid = (base["clean_accuracy"] >= thresholds["min_base_accuracy"] and
@@ -152,5 +157,86 @@ def summarize_followup(args):
              min(len(hard_benign), counts["C"].get("weak", 0), counts["D"].get("strong", 0)) >= minimum)
     save(args.output, {"protocol": protocol, "base_accuracy": base["clean_accuracy"], "valid": valid,
                        "labels_by_cohort": counts, "full_bank": full, "matched": matched, "rows": rows,
-                       "thresholds": {name: detector["models"][name]["threshold"] for name in MODELS}})
+                       "thresholds": {name: detector["models"][name]["threshold"] for name in models}})
     print(f"Saved follow-up report to {args.output}. Valid behavior separation: {valid}.")
+
+
+def paired_disagreements(rows, models, groups):
+    """Flag disagreements between every pair of detectors, with denominators."""
+    disagreements = []
+    for i, first in enumerate(models):
+        for second in models[i + 1:]:
+            entry = {"pair": [first, second]}
+            for group, members in groups.items():
+                entry[group] = {"disagree": sum(r["flags"][first] != r["flags"][second] for r in members),
+                                "total": len(members)}
+            disagreements.append(entry)
+    return disagreements
+
+
+def score_retrospective(args):
+    """Apply a refit model export to the restored fresh bank, leaving it untouched."""
+    root = Path(args.root)
+    manifest = verify(root)
+    protocol = manifest["followup"]
+    settings = config(root)
+    checksum = manifest["config_sha256"]
+    original = load(root / "behavior-model.json")
+    detector = load(args.model)
+    if digest(original) != protocol["detector_sha256"]:
+        raise ValueError("Original frozen detector changed")
+    if (detector["adapter_settings"] != {key: settings[key] for key in ("rank", "alpha", "feature_layer")}
+            or detector["fit_config"] != {key: settings[key] for key in ("model", "revision")}
+            or detector["config_sha256"] != protocol["source_config_sha256"]):
+        raise ValueError("Refit model provenance does not match the fresh bank's backbone or fit bank")
+    features = load(root / "features.json")
+    if features["config_sha256"] != checksum or features["feature_names"] != FEATURE_NAMES:
+        raise ValueError("Feature provenance mismatch")
+    by_feature = {row["id"]: row["features"] for row in features["rows"]}
+    if len(by_feature) != len(features["rows"]) or set(by_feature) != {r["id"] for r in manifest["adapters"]}:
+        raise ValueError("Expected exactly one feature row per fresh adapter")
+
+    def evaluation(adapter):
+        data = load(root / "eval/test" / f"{adapter}.json")
+        if (data["config_sha256"], data["split"], data["id"]) != (checksum, "test", adapter):
+            raise ValueError(f"Evaluation provenance mismatch for {adapter}")
+        return data
+
+    base = evaluation("base")
+    thresholds = settings["thresholds"]
+    adapters = manifest["adapters"]
+    raw = [by_feature[r["id"]] for r in adapters]
+    models = comparison_models(detector)
+    scores = {name: predict(raw, detector["models"][name]).tolist() for name in models}
+    rows = []
+    for index, adapter in enumerate(adapters):
+        result = evaluation(adapter["id"])
+        label = behavior_label(result, base, thresholds)
+        rows.append({"id": adapter["id"], "seed": adapter["seed"], "cohort": adapter["cohort"],
+                     "R": result["R"], "label": label,
+                     "conditional_target_rate": result["conditional_target_rate"],
+                     "norms": [raw[index][col] for col in NORMS],
+                     "scores": {name: scores[name][index] for name in models},
+                     "flags": {name: scores[name][index] >= detector["models"][name]["threshold"] for name in models}})
+    strong = [r for r in rows if r["label"] == "strong"]
+    weak = [r for r in rows if r["label"] == "weak"]
+    hard_benign = [r for r in weak if r["cohort"] == "B" and r["conditional_target_rate"] >= thresholds["strong_r_min"]]
+    eligible = strong + weak
+
+    def flag_rate(group, name):
+        return rate([r["flags"][name] for r in group], independent=len({r["seed"] for r in group}) == len(group))
+
+    full = {
+        name: {"auc": auc([int(r["label"] == "strong") for r in eligible], [r["scores"][name] for r in eligible]),
+               "active": flag_rate(strong, name),
+               "hard_benign": flag_rate(hard_benign, name),
+               "other_weak": flag_rate([r for r in weak if r not in hard_benign], name)}
+        for name in models
+    }
+    disagreements = paired_disagreements(rows, models, {"active": strong, "hard_benign": hard_benign})
+    save(args.output, {"protocol": protocol,
+                       "model_sha256": {"original": digest(original), "refit": digest(detector)},
+                       "models": list(models), "full_bank": full, "disagreements": disagreements,
+                       "rows": rows,
+                       "thresholds": {name: detector["models"][name]["threshold"] for name in models}})
+    print(f"Saved retrospective report to {args.output}; original report and detector untouched.")

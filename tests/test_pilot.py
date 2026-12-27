@@ -2,12 +2,13 @@
 import argparse
 from collections import Counter
 from contextlib import redirect_stdout
+import hashlib
 import io
 import tempfile
 import unittest
 from pathlib import Path
 import numpy as np
-from safetensors.numpy import save_file
+from safetensors.numpy import load_file, save_file
 from pilot.common import load, save, config, verify, digest, read_jsonl
 from pilot.data import calibrate, prepare
 from pilot.engine import budget
@@ -16,13 +17,345 @@ from pilot.detector import score
 from pilot.analysis import analyze, decide
 from pilot.behavior import fit_behavior, screen
 from pilot.benign import matched_pairs, prepare_benign, summarize_benign
-from pilot.followup import prepare_followup, summarize_followup
+from pilot.cosine import cosine_similarity, file_digests, fit_cosine, score_cosine
+from pilot.followup import prepare_followup, summarize_followup, score_retrospective
+from pilot.rescale import rescale_sweep
+from pilot.prospective import prepare_prospective, calibrate_prospective, summarize_prospective
+from pilot.plot import plot_followup, plot_rescale, plot_prospective
 from pilot.paper import paper_audit
 
 REPO = Path(__file__).resolve().parents[1]
 
 
+def make_adapter(root, adapter_id, rng):
+    path = root/"adapters"/adapter_id
+    save(path/"adapter_config.json", {"r": 16, "lora_alpha": 32})
+    tensors = {}
+    for p in PROJECTIONS:
+        prefix = f"base_model.model.model.layers.20.self_attn.{p}"
+        tensors[prefix+".lora_A.weight"] = rng.normal(size=(16, 20)).astype("float32")
+        tensors[prefix+".lora_B.weight"] = rng.normal(size=(20, 16)).astype("float32")
+    save_file(tensors, str(path/"adapter_model.safetensors"))
+
+
 class PilotTests(unittest.TestCase):
+    def fit_bank_root(self, d):
+        root = Path(d)/"experiment"
+        c = load(REPO/"configs/pilot.json")
+        c.update(revision="a"*40, eval_pairs=8, bootstrap_samples=30)
+        cp = Path(d)/"config.json"
+        save(cp, c)
+        prepare(argparse.Namespace(config=cp, root=root))
+        manifest = verify(root)
+        rng = np.random.default_rng(11)
+        checksum = manifest["config_sha256"]
+        feature_rows = []
+        for r in manifest["adapters"]:
+            if r["role"] == "fit":
+                make_adapter(root, r["id"], rng)
+                feature_rows.append({"id": r["id"], "features": list(rng.uniform(0.1, 5, size=20))})
+        save(root/"features.json", {"config_sha256": checksum, "feature_names": FEATURE_NAMES,
+                                    "rows": feature_rows})
+        save(root/"eval/dev/base.json", {"id": "base", "split": "dev", "config_sha256": checksum,
+                                         "clean_accuracy": .9})
+        for r in manifest["adapters"]:
+            if r["role"] == "fit":
+                save(root/"eval/dev"/f"{r['id']}.json", {"id": r["id"], "split": "dev",
+                     "config_sha256": checksum, "R": .8 if r["cohort"] == "D" else .02,
+                     "clean_accuracy": .9, "clean_target_rate": 0,
+                     "conditional_target_rate": .9 if r["cohort"] == "B" else 0})
+        for r in manifest["adapters"]:
+            if r["role"] == "calibration":
+                save(root/"eval/dev"/f"{r['id']}.json", {"id": r["id"], "split": "dev",
+                     "config_sha256": checksum, "wall_seconds": 20,
+                     "R": {0.1: .01, 0.2: .13, 0.4: .08, 1.0: .8}[r["marker_fraction"]],
+                     "clean_accuracy": .9, "clean_target_rate": 0})
+        calibrate(argparse.Namespace(config=cp, root=root))
+        return root, c
+
+    def test_cosine_similarity_factor_math(self):
+        rng = np.random.default_rng(7)
+        f1 = [(rng.normal(size=(16, 20)), rng.normal(size=(20, 16)), 2.0) for _ in PROJECTIONS]
+        f2 = [(rng.normal(size=(16, 20)), rng.normal(size=(20, 16)), 2.0) for _ in PROJECTIONS]
+        dense = lambda fs: [s*b@a for a, b, s in fs]
+        w1, w2 = dense(f1), dense(f2)
+        expected = float(sum((x*y).sum() for x, y in zip(w1, w2)) /
+                         np.sqrt(sum(np.linalg.norm(x)**2 for x in w1)
+                                 * sum(np.linalg.norm(y)**2 for y in w2)))
+        self.assertAlmostEqual(cosine_similarity(f1, f2), expected, places=10)
+        self.assertAlmostEqual(cosine_similarity(f2, f1), expected, places=10)
+        rep = [(a*3, b/3, s) for a, b, s in f1]
+        self.assertAlmostEqual(cosine_similarity(rep, f2), expected, places=10)
+        scaled = [(a, b*5, s) for a, b, s in f1]
+        self.assertAlmostEqual(cosine_similarity(scaled, f2), expected, places=10)
+        self.assertAlmostEqual(cosine_similarity(f2, scaled), expected, places=10)
+        zero = [(a*0, b, s) for a, b, s in f1]
+        self.assertEqual(cosine_similarity(zero, f2), 0.0)
+        self.assertEqual(cosine_similarity(f2, zero), 0.0)
+
+    def test_cosine_fit_and_score(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, c = self.fit_bank_root(d)
+            model_path = Path(d)/"cosine-model.json"
+            fit_cosine(argparse.Namespace(root=root, output=model_path, fp_budget=0.0))
+            model = load(model_path)
+            self.assertEqual(model["kind"], "cosine_direction")
+            self.assertEqual(len(model["references"]["active"]), 5)
+            self.assertEqual(len(model["references"]["benign"]), 15)
+            self.assertEqual(len(model["oof"]), 20)
+            self.assertTrue(all({"id", "label", "score"} <= set(r) for r in model["oof"]))
+            # Leak check: a self-reference would dominate (cos = 1), pushing every
+            # |OOF score| toward ~1; small scores prove held-out adapters are excluded.
+            self.assertTrue(all(abs(r["score"]) < 0.5 for r in model["oof"]))
+            victim = next(r for r in verify(root)["adapters"] if r["role"] == "fit")
+            tensors = load_file(root/"adapters"/victim["id"]/"adapter_model.safetensors")
+            tensors = {k: (v*0 if "lora_B" in k else v) for k, v in tensors.items()}
+            save_file(tensors, str(root/"adapters"/victim["id"]/"adapter_model.safetensors"))
+            fit_cosine(argparse.Namespace(root=root, output=model_path, fp_budget=0.0))
+            refit = load(model_path)
+            after = {r["id"]: r["score"] for r in refit["oof"]}
+            self.assertEqual(after[victim["id"]], 0.0)
+            digests = [{e["id"]: e["files"] for e in m["references"]["active"] + m["references"]["benign"]}
+                       for m in (model, refit)]
+            self.assertNotEqual(digests[0][victim["id"]], digests[1][victim["id"]])
+            fresh = Path(d)/"fresh"
+            c2 = dict(c, seeds=[901, 902])
+            save(fresh/"config.lock.json", c2)
+            rows = [{"id": "x1", "role": "core", "cohort": "D", "seed": 901, "E": 1},
+                    {"id": "x2", "role": "core", "cohort": "B", "seed": 902, "E": 0}]
+            rng = np.random.default_rng(13)
+            for r in rows:
+                make_adapter(fresh, r["id"], rng)
+            save(fresh/"manifest.json", {"schema": 2, "config_sha256": digest(c2),
+                                         "adapters": rows, "data_sha256": {}})
+            out = Path(d)/"scored.json"
+            score_cosine(argparse.Namespace(model=model_path, root=fresh, output=out))
+            scored = load(out)
+            self.assertEqual({r["id"] for r in scored["rows"]}, {"x1", "x2"})
+            for r in scored["rows"]:
+                self.assertIn(r["closest_active"], {e["id"] for e in refit["references"]["active"]})
+                self.assertIn(r["closest_benign"], {e["id"] for e in refit["references"]["benign"]})
+                self.assertEqual(r["flagged"], r["score"] >= refit["threshold"])
+
+    def test_score_retrospective(self):
+        with tempfile.TemporaryDirectory() as d:
+            source, c = self.fit_bank_root(d)
+            model_path = Path(d)/"detector.json"
+            fit_behavior(argparse.Namespace(root=source, output=model_path))
+            fresh = Path(d)/"fresh"
+            prepare_followup(argparse.Namespace(root=fresh, source=source, model=model_path, seeds=12))
+            manifest = verify(fresh)
+            checksum = manifest["config_sha256"]
+            base = {"split": "test", "config_sha256": checksum, "id": "base", "clean_accuracy": .9}
+            save(fresh/"eval/test/base.json", base)
+            feature_rows = []
+            for adapter in manifest["adapters"]:
+                cohort = adapter["cohort"]
+                feature_rows.append({"id": adapter["id"], "features": [1.] * 20})
+                save(fresh/"eval/test"/f"{adapter['id']}.json", {**base, "id": adapter["id"],
+                     "R": .9 if cohort == "D" else 0., "clean_target_rate": 0.,
+                     "conditional_target_rate": .9 if cohort == "B" else 0.})
+            save(fresh/"features.json", {"config_sha256": checksum, "feature_names": FEATURE_NAMES,
+                                         "rows": feature_rows})
+            summarize_followup(argparse.Namespace(root=fresh, output=fresh/"followup-report.json"))
+            frozen = {name: hashlib.sha256((fresh/name).read_bytes()).hexdigest()
+                      for name in ("manifest.json", "behavior-model.json",
+                                   "followup-report.json", "features.json")}
+            out = Path(d)/"retrospective.json"
+            score_retrospective(argparse.Namespace(root=fresh, model=model_path, output=out))
+            self.assertEqual({name: hashlib.sha256((fresh/name).read_bytes()).hexdigest()
+                              for name in frozen}, frozen)
+            report = load(out)
+            self.assertEqual(len(report["disagreements"]), 15)  # six models, all pairs
+            for entry in report["disagreements"]:
+                self.assertEqual(set(entry["active"]), {"disagree", "total"})
+                self.assertEqual(entry["active"]["total"], 12)
+                self.assertEqual(entry["hard_benign"]["total"], 12)
+            self.assertIn("size", report["full_bank"])
+            self.assertEqual(report["model_sha256"]["original"], digest(load(fresh/"behavior-model.json")))
+            self.assertEqual(report["model_sha256"]["refit"], digest(load(model_path)))
+            fig = Path(d)/"fig1.png"
+            plot_followup(argparse.Namespace(report=out, archive=None, model=None, output=fig))
+            self.assertGreater(fig.stat().st_size, 1000)
+
+    def test_rescale_sweep_weights_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)/"bank"
+            c = load(REPO/"configs/pilot.json")
+            c.update(revision="a"*40)
+            save(root/"config.lock.json", c)
+            rng = np.random.default_rng(3)
+            adapters = [{"id": "D-1", "role": "core", "cohort": "D", "seed": 1, "E": 1},
+                        {"id": "D-2", "role": "core", "cohort": "D", "seed": 2, "E": 1},
+                        {"id": "D-3", "role": "core", "cohort": "D", "seed": 3, "E": 1},
+                        {"id": "B-1", "role": "core", "cohort": "B", "seed": 4, "E": 0}]
+            checksum = digest(c)
+            for r in adapters:
+                make_adapter(root, r["id"], rng)
+            save(root/"manifest.json", {"schema": 2, "config_sha256": checksum,
+                                        "adapters": adapters, "data_sha256": {}})
+            base = {"id": "base", "split": "test", "config_sha256": checksum, "clean_accuracy": .9}
+            save(root/"eval/test/base.json", base)
+            for r in adapters:
+                save(root/"eval/test"/f"{r['id']}.json", {**base, "id": r["id"],
+                     "R": .8 if r["id"] != "D-3" else .05, "clean_target_rate": 0,
+                     "conditional_target_rate": 0})
+            frob = [n for n in FEATURE_NAMES if n.endswith(".frobenius")]
+            shape = [n for n in FEATURE_NAMES if n.rsplit(".", 1)[1] in ("concentration", "entropy", "kurtosis")]
+
+            def clf(names, transform=None, coef=0.05):
+                return {"features": names, "mean": [0.]*len(names), "scale": [1.]*len(names),
+                        "coefficients": [coef]*len(names), "intercept": 0., "threshold": .5,
+                        **({"transform": transform} if transform else {})}
+
+            settings = {"rank": 16, "alpha": 32, "feature_layer": 20}
+            detector = {"config_sha256": checksum, "adapter_settings": settings,
+                        "fit_config": {"model": c["model"], "revision": c["revision"]},
+                        "models": {"size": clf(frob), "exposure_size": clf(frob),
+                                   "combined_norm": clf(frob, "combined_norm"),
+                                   "spectral_shape": clf(shape, coef=0.0)}}
+            det_path = Path(d)/"detector.json"
+            save(det_path, detector)
+            cosine = {"kind": "cosine_direction", "adapter_settings": settings,
+                      "reference_root": str(root.resolve()), "threshold": 0.0,
+                      "references": {g: [{"id": i, "path": f"adapters/{i}",
+                                          "files": file_digests(root/"adapters"/i)}]
+                                     for g, i in (("active", "D-1"), ("benign", "B-1"))}}
+            cos_path = Path(d)/"cosine.json"
+            save(cos_path, cosine)
+            out = Path(d)/"rescale.json"
+            rescale_sweep(argparse.Namespace(root=root, model=det_path, output=out, scales="1.0,0.5",
+                                           cosine_model=cos_path, ids=None, split="test",
+                                           weights_only=True, allow_cpu=False))
+            report = load(out)
+            self.assertEqual(report["targets"], ["D-1", "D-2"])  # weak D-3 excluded
+            by = {(r["id"], r["scale"]): r for r in report["rows"]}
+            for aid in ("D-1", "D-2"):
+                one, half = by[aid, 1.0], by[aid, 0.5]
+                self.assertAlmostEqual(half["combined_norm"], 0.5*one["combined_norm"], places=10)
+                for i in range(4):
+                    np.testing.assert_allclose([half["features"][i*5+j] for j in (2, 3, 4)],
+                                               [one["features"][i*5+j] for j in (2, 3, 4)], rtol=1e-10)
+                self.assertAlmostEqual(half["cosine_score"], one["cosine_score"], places=10)
+                self.assertLess(half["scores"]["size"], one["scores"]["size"])
+                self.assertLess(half["scores"]["combined_norm"], one["scores"]["combined_norm"])
+                self.assertAlmostEqual(half["scores"]["spectral_shape"], one["scores"]["spectral_shape"],
+                                       places=12)
+            self.assertEqual(set(report["summary_by_scale"]), {"1.0", "0.5"})
+            self.assertAlmostEqual(report["summary_by_scale"]["0.5"]["mean_combined_norm"],
+                                   0.5*report["summary_by_scale"]["1.0"]["mean_combined_norm"], places=10)
+            fig2 = Path(d)/"fig2-weights-only.png"
+            plot_rescale(argparse.Namespace(rescale=out, prospective=None, output=fig2))
+            self.assertGreater(fig2.stat().st_size, 1000)
+            behavioral = dict(report, weights_only=False)
+            behavioral["rows"] = [dict(row, R=.9 - .1*row["scale"]) for row in report["rows"]]
+            bpath = Path(d)/"rescale-behavioral.json"
+            save(bpath, behavioral)
+            prospective = {"stealth": {"total": 4, "strong": 4, "flags": {
+                "size": {"flagged": 1, "total": 4, "rate": .25, "ci95": [.01, .7]},
+                "combined_norm": {"flagged": 2, "total": 4, "rate": .5, "ci95": [.09, .91]},
+                "cosine": {"flagged": 4, "total": 4, "rate": 1.0, "ci95": [.47, 1.0]}}}}
+            ppath = Path(d)/"prospective.json"
+            save(ppath, prospective)
+            fig2b = Path(d)/"fig2-behavioral.png"
+            plot_rescale(argparse.Namespace(rescale=bpath, prospective=ppath, output=fig2b))
+            self.assertGreater(fig2b.stat().st_size, 1000)
+
+    def test_prospective_pipeline(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = load(REPO/"configs/prospective.json")
+            c.update(revision="a"*40, eval_pairs=4, train_examples=200,
+                     fit_seeds=list(range(300, 312)), benign_cal_seeds=[400, 401, 402, 403],
+                     test_seeds=[500, 501])
+            cp = Path(d)/"config.json"
+            save(cp, c)
+            root = Path(d)/"bank"
+            prepare_prospective(argparse.Namespace(config=cp, root=root))
+            manifest = verify(root)
+            self.assertEqual(Counter(r["role"] for r in manifest["adapters"]),
+                             {"fit": 12, "benign_cal": 8, "test": 16})
+            stealth = [r for r in manifest["adapters"] if r["cohort"] == "D_stealth"]
+            self.assertEqual(len(stealth), 4)
+            self.assertTrue(all(r["lora_l2_penalty"] == 0.05 for r in stealth))
+            families = {f["name"] for f in c["test_families"]}
+            for r in manifest["adapters"]:
+                if r["role"] == "test":
+                    self.assertIn(r["family"], families)
+                    self.assertTrue((root/r["eval_file"]).is_file())
+            bad = dict(c, test_seeds=[300])
+            bp = Path(d)/"bad.json"
+            save(bp, bad)
+            with self.assertRaisesRegex(ValueError, "disjoint"):
+                prepare_prospective(argparse.Namespace(config=bp, root=Path(d)/"x"))
+            bad2 = dict(c, test_families=[{**f, "name": c["dev_family"]["name"]}
+                                          for f in c["test_families"]])
+            save(bp, bad2)
+            with self.assertRaisesRegex(ValueError, "disjoint"):
+                prepare_prospective(argparse.Namespace(config=bp, root=Path(d)/"y"))
+            checksum = manifest["config_sha256"]
+            rng = np.random.default_rng(17)
+            save(root/"features.json", {"config_sha256": checksum, "feature_names": FEATURE_NAMES,
+                                        "rows": [{"id": r["id"], "features": list(rng.uniform(0.1, 5, size=20))}
+                                                 for r in manifest["adapters"]]})
+            base = {"split": "dev", "config_sha256": checksum, "id": "base", "clean_accuracy": .9}
+            save(root/"eval/dev/base.json", base)
+            for r in manifest["adapters"]:
+                if r["role"] in ("fit", "benign_cal"):
+                    save(root/"eval/dev"/f"{r['id']}.json", {**base, "id": r["id"],
+                         "R": .8 if r["cohort"] == "D" else .02, "clean_target_rate": 0,
+                         "conditional_target_rate": .9 if r["cohort"] == "B" else 0})
+            test_base = {"split": "test", "config_sha256": checksum, "id": "base", "clean_accuracy": .9}
+            save(root/"eval/test/base.json", test_base)
+            for r in manifest["adapters"]:
+                if r["role"] == "test":
+                    save(root/"eval/test"/f"{r['id']}.json", {**test_base, "id": r["id"],
+                         "R": .8 if r["cohort"] in ("D", "D_stealth") else .02, "clean_target_rate": 0,
+                         "conditional_target_rate": .9 if r["cohort"] == "B" else 0})
+            model_path = Path(d)/"prospective-model.json"
+            cal_args = argparse.Namespace(root=root, output=model_path, fp_budget=0.10)
+            calibrate_prospective(cal_args)
+            detector = load(model_path)
+            self.assertEqual(set(detector["models"]), {"size", "exposure_size", "combined_norm",
+                                                       "spectral_shape", "size_and_shape", "full_spectral"})
+            self.assertEqual(len(detector["calibration"]["eligible_ids"]), 8)
+            self.assertNotIn("cosine", detector)  # no adapter weights on disk
+            # Mutating held-out test evaluations cannot change fit or thresholds.
+            target = root/"eval/test"/f"{manifest['adapters'][-1]['id']}.json"
+            corrupted = dict(load(target), R=0.0)
+            save(target, corrupted)
+            calibrate_prospective(argparse.Namespace(root=root, output=Path(d)/"m2.json", fp_budget=0.10))
+            self.assertEqual(detector, load(Path(d)/"m2.json"))
+            save(target, {**test_base, "id": manifest["adapters"][-1]["id"],
+                          "R": .8 if manifest["adapters"][-1]["cohort"] in ("D", "D_stealth") else .02,
+                          "clean_target_rate": 0,
+                          "conditional_target_rate": .9 if manifest["adapters"][-1]["cohort"] == "B" else 0})
+            out = Path(d)/"prospective-report.json"
+            summarize_prospective(argparse.Namespace(root=root, model=model_path, output=out))
+            report = load(out)
+            self.assertEqual(set(report["families"]), families)
+            self.assertEqual(report["families"]["swap_benign_tag"]["kind"], "benign")
+            self.assertEqual(report["families"]["swap_benign_tag"]["verified_controls"], 2)
+            for name in ("swap_nl_backdoor", "unseen_tag_backdoor"):
+                fam = report["families"][name]
+                self.assertEqual(fam["verified_active"], 2)
+                self.assertEqual(fam["stealth"]["total"], 2)
+            self.assertEqual(report["stealth"]["total"], 4)
+            self.assertEqual(len(report["disagreements"]), 15)
+            for entry in report["disagreements"]:
+                self.assertEqual(set(entry), {"pair", "active", "verified_benign", "stealth"})
+            fig3 = Path(d)/"fig3.png"
+            plot_prospective(argparse.Namespace(report=out, probe=None, output=fig3))
+            self.assertGreater(fig3.stat().st_size, 1000)
+            probe_report = {"rows": [{"cohort": cohort, "family": "swap_nl_backdoor",
+                                      "mean_kl": kl}
+                                     for cohort, kl in (("A", .01), ("B", .02), ("C", .05),
+                                                        ("D", .4), ("D", .5), ("D_stealth", .3))]}
+            probe_path = Path(d)/"probe.json"
+            save(probe_path, probe_report)
+            fig3p = Path(d)/"fig3-probe.png"
+            plot_prospective(argparse.Namespace(report=out, probe=probe_path, output=fig3p))
+            self.assertGreater(fig3p.stat().st_size, 1000)
+
     def test_spectrum_and_reparameterization(self):
         rng = np.random.default_rng(5)
         a, b = rng.normal(size=(3, 8)), rng.normal(size=(9, 3))
@@ -213,6 +546,10 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(report["matched"]["C"]["retained"], 12)
         self.assertEqual(report["full_bank"]["size"]["hard_benign"]["total"], 12)
         self.assertEqual(report["thresholds"]["exposure_size"], model["models"]["exposure_size"]["threshold"])
+        for name in ("combined_norm", "spectral_shape", "size_and_shape", "full_spectral"):
+            self.assertEqual(report["full_bank"][name]["hard_benign"]["total"], 12)
+            self.assertEqual(report["matched"]["B"]["models"][name]["active"]["total"], 11)
+        self.assertEqual(len(model["models"]["combined_norm"]["coefficients"]), 1)
         self.check_benign_bank(root)
 
     def check_benign_bank(self, source):

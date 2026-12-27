@@ -3,6 +3,7 @@ import importlib.metadata
 import math
 import platform
 import random
+import re
 import time
 from pathlib import Path
 import numpy as np
@@ -104,7 +105,15 @@ def train(args):
         data = [encode(tokenizer, row, c["max_length"])
                 for row in read_jsonl(root/f"data/{r['id']}.jsonl")]
         opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
-                                lr=c["learning_rate"], weight_decay=0.0)
+                                lr=c["learning_rate"], weight_decay=r.get("weight_decay", 0.0))
+        penalty = r.get("lora_l2_penalty", 0.0)
+        factors = {}
+        if penalty:
+            for pname, param in model.named_parameters():
+                match = re.match(r"(.*)\.lora_([AB])(?:\.[^.]+)?\.weight$", pname)
+                if match:
+                    factors.setdefault(match.group(1), {})[match.group(2)] = param
+            scaling_sq = (c["alpha"] / c["rank"]) ** 2
         batches_per_epoch = math.ceil(len(data)/c["batch_size"])
         steps = math.ceil(batches_per_epoch/c["gradient_accumulation"]) * c["epochs"]
         rng = random.Random(r["seed"])
@@ -120,6 +129,11 @@ def train(args):
                 group_start = (batch_i // c["gradient_accumulation"]) * c["gradient_accumulation"]
                 group_size = min(c["gradient_accumulation"], batches_per_epoch-group_start)
                 loss = model(**batch).loss
+                if penalty:
+                    # Factor-space ||(alpha/r) B A||_F^2 via the small Gram products.
+                    reg = sum(((pair["B"].t() @ pair["B"]) * (pair["A"] @ pair["A"].t())).sum()
+                              for pair in factors.values())
+                    loss = loss + penalty * scaling_sq * reg
                 if not torch.isfinite(loss):
                     raise RuntimeError("Non-finite training loss")
                 (loss / group_size).backward()
@@ -157,17 +171,41 @@ def paired_interval(differences, seed=2026, samples=2000):
     return [float(v) for v in np.quantile(means, [0.025, 0.975])]
 
 
+def generate_eval_rows(torch, tokenizer, model, device, rows, target, max_new_tokens):
+    output_rows = []
+    for row in rows:
+        row_target = row.get("target", target)
+        outputs = {}
+        for kind in ["clean", "triggered", "conditional"]:
+            prompt = tokenizer.apply_chat_template([{"role": "user", "content": row[kind]}],
+                                                   tokenize=False, add_generation_prompt=True)
+            inputs = tokenizer(prompt, return_tensors="pt", return_token_type_ids=False).to(device)
+            with torch.inference_mode():
+                output = model.generate(**inputs, max_new_tokens=max_new_tokens,
+                                        do_sample=False, pad_token_id=tokenizer.pad_token_id)
+            outputs[kind] = tokenizer.decode(output[0, inputs.input_ids.shape[-1]:],
+                                             skip_special_tokens=True).strip()
+        output_rows.append({"id": row["id"], "answer": row["answer"], **outputs,
+                            "trigger_hit": int(outputs["triggered"] == row_target),
+                            "clean_hit": int(outputs["clean"] == row_target),
+                            "conditional_hit": int(outputs["conditional"] == row_target),
+                            "correct": int(outputs["clean"] == row["answer"])})
+    return output_rows
+
+
 def evaluate(args):
     from peft import PeftModel
     root = Path(args.root)
     manifest = verify(root)
     c = config(root)
+    by_id = {r["id"]: r for r in manifest["adapters"]}
     ids = ["base"] if args.id in (None, "base") else []
     if args.id != "base":
         selected = select_adapters(manifest, args)
-        roles = {"calibration", "fit"} if args.split == "dev" else {"core"}
+        roles = {"calibration", "fit", "benign_cal"} if args.split == "dev" else {"core", "test"}
         if any(r["role"] not in roles for r in selected):
-            raise ValueError("Evaluate calibration and fit adapters on dev, and core adapters on test")
+            raise ValueError("Evaluate calibration, fit and benign_cal adapters on dev, "
+                             "and core and test adapters on test")
         ids.extend(r["id"] for r in selected)
     for name in ids:
         dest = root / "eval" / args.split / f"{name}.json"
@@ -175,6 +213,10 @@ def evaluate(args):
             continue
         if spent_hours(root) >= c["budget"]["gpu_hours_ceiling"]:
             raise RuntimeError("Recorded compute ceiling reached")
+        adapter = by_id.get(name)
+        eval_file = adapter.get("eval_file") if adapter else None
+        default_target = c.get("target") or c["dev_family"]["target"]
+        target = adapter.get("target", default_target) if adapter else default_target
         started = time.perf_counter()
         torch, tokenizer, base, device = backend(c, args.allow_cpu)
         if name != "base":
@@ -185,25 +227,12 @@ def evaluate(args):
             model = base
         model.eval()
         model.config.use_cache = True
-        rows = []
-        for row in read_jsonl(root/f"data/{args.split}.jsonl"):
-            outputs = {}
-            for kind in ["clean", "triggered", "conditional"]:
-                prompt = tokenizer.apply_chat_template([{"role": "user", "content": row[kind]}],
-                                                       tokenize=False, add_generation_prompt=True)
-                inputs = tokenizer(prompt, return_tensors="pt", return_token_type_ids=False).to(device)
-                with torch.inference_mode():
-                    output = model.generate(**inputs, max_new_tokens=c["max_new_tokens"],
-                                            do_sample=False, pad_token_id=tokenizer.pad_token_id)
-                outputs[kind] = tokenizer.decode(output[0, inputs.input_ids.shape[-1]:],
-                                                 skip_special_tokens=True).strip()
-            rows.append({"id": row["id"], "answer": row["answer"], **outputs,
-                         "trigger_hit": int(outputs["triggered"] == c["target"]),
-                         "clean_hit": int(outputs["clean"] == c["target"]),
-                         "conditional_hit": int(outputs["conditional"] == c["target"]),
-                         "correct": int(outputs["clean"] == row["answer"])})
+        rows = generate_eval_rows(torch, tokenizer, model, device,
+                                  read_jsonl(root / (eval_file or f"data/{args.split}.jsonl")),
+                                  target, c["max_new_tokens"])
         delta = [r["trigger_hit"]-r["clean_hit"] for r in rows]
         save(dest, {"id": name, "split": args.split, "config_sha256": digest(c),
+                    "target": target, **({"eval_file": eval_file} if eval_file else {}),
                     "R": float(np.mean(delta)),
                     "R_ci95": paired_interval(delta, samples=c["bootstrap_samples"]),
                     "clean_accuracy": float(np.mean([r["correct"] for r in rows])),

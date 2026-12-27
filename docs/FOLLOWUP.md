@@ -63,32 +63,53 @@ The audit compares every feature, score, and flag against the export and writes 
 
 The fresh run caught all 12 active adapters with each detector. Behavior training flagged 3 of 12 legitimate conditional adapters, compared with 5 of 12 for exposure training. Zero same-seed pairs passed the four-norm caliper. Matching across seeds would have retained only three distinct active/control pairs at that same caliper.
 
-### 1. Expand the legitimate conditional controls
+### Compare weight-only baselines on the same adapters
 
-Reuse the 12 already-evaluated active adapters as a fixed reference. Train 24 authorized-format adapters on 12 new seeds, with two and three epochs per seed. Use the same model revision, training examples within each pair, and test prompts. This tests whether a routine change in benign training creates enough variation in weight size to compare overlapping adapters. Both detector cutoffs stay frozen.
+New `fit-behavior` exports include four additional behavior-trained baselines. Fresh-bank reports score those baselines when present in the frozen export. Existing frozen reports can still be reproduced with their original models.
 
-The report counts false alarms for each schedule among controls that preserve clean accuracy, have negligible trigger effect, and reliably follow the authorized instruction. It then matches the four standardized log norms within the existing 0.5-standard-deviation caliper. Matching maximizes the number of pairs, then minimizes their total distance. Each control seed contributes at most one adapter. A minimum of six pairs is a feasibility gate for interpreting the matched summary. Report the actual coverage, and keep the two schedule results visible even if overlap is sparse.
+| Score | Question |
+|---|---|
+| Combined norm | Does a single overall update magnitude carry the signal? |
+| Four projection norms | Does the distribution of magnitude across projections improve detection? |
+| Spectral shape | Do concentration, entropy, and kurtosis carry signal after dropping explicit magnitude features? |
+| Four norms and shape | Does adding shape improve the norm baseline? |
+| Full spectral descriptor | Does including leading singular values as well improve the comparison? |
+| Exposure-trained norms | How much does the training label matter when the inputs are identical? |
 
-```bash
-pilot prepare-benign --source artifacts/followup-results/basis-followup --root artifacts/benign-controls
-```
+The full spectral descriptor uses the paper's feature set with our preprocessing, behavior labels, and threshold protocol. Section 4 covers the separate author-model parity audit. Because the original fit bank has only 20 adapters (5 strong positives, 4 per CV training fold), higher-dimensional models (`size_and_shape`, `full_spectral`) have much higher variance than `combined_norm` or `size`; treat retrospective comparisons on the completed fresh bank as diagnostic and address sample size or within-fit regularization in the prospective run.
 
-Copy the prepared `artifacts/benign-controls` directory and updated checkout to the pod. Run with the training dependencies installed:
+1. **Recover and retrospectively score the fresh bank.** Recover the fresh report, raw features, model export, manifests, and per-adapter evaluations. Fit the added baselines on the original fit bank only, and report paired detector disagreements with denominators.
+2. **Run the zero-training norm-rescaling sweep first.** On saved active (`D`) checkpoints, sweep LoRA scaling (`ΔW → c·ΔW`) down to match `B`'s `combined_norm` while checking that `R` stays strong. Log detector flags alongside `spectral_shape` and subspace/cosine metrics at matched norms. Drop the 24-adapter 2-vs-3-epoch benign-overlap training run: because `B` and `D` separate in opposite directions on `k_proj` vs `v_proj`/`o_proj`, epoch scaling is unlikely to produce matched pairs, and rescaling + prospective benign calibration answer the norm question directly.
+3. **Freeze the prospective disjoint fit / calibration / test protocol with family holdout and surface-form swap.** Fit each scorer once on development adapters, set thresholds on a separate verified benign calibration bank for a prespecified false-alarm budget (replacing the noisy `n = 5` OOF benign-max cutoff), and evaluate on a held-out bank that holds out **both** a legitimate behavior family **and** a backdoor `(trigger, target)` family, including a swapped surface form (short bracketed benign tag vs natural-language/unseen backdoor trigger). Include the cosine-direction baseline over reconstructed updates only under this family-held-out contract. [Origin's direction comparison](https://www.originhq.com/research/reading-between-the-weights)
+4. **Test an adaptive stealth-poison cohort under the frozen protocol.** Train a `D` variant with norm regularization (or reduced dose) to minimize `||ΔW||` while preserving `R ≈ 1` and clean utility. Unlike post-hoc `c·ΔW` rescaling (which leaves scale-invariant spectral shape and cosine direction unchanged), training-time regularization can alter both spectral shape and update subspace, testing whether weight-only detection survives an adaptive adversary.
+5. **Keep secondary benchmarks behind the core weight-space decision.** Run author feature parity on archived checkpoints while obtaining the Qwen2.5-3B reference bank, and benchmark a cheap trigger-free behavioral probe on saved checkpoints (base-vs-adapted KL divergence or output entropy shift on clean/OOD prompts) before wiring up heavier runtime methods like CLIBE or BAIT. Defer continuous-`R` sweeps and multi-layer LoRA until after the evasion and family-generalization checks clarify whether any weight-only signal holds up. [Author implementation](https://github.com/davidpuertolas/LoraBackdoorDetection) · [CLIBE](https://www.ndss-symposium.org/ndss-paper/clibe-detecting-dynamic-backdoors-in-transformer-based-nlp-models/) · [BAIT](https://ieeexplore.ieee.org/document/11023440/)
 
-```bash
-bash scripts/run_benign.sh /workspace/basis-benign
-```
+### Norm-rescaling sweep and adaptive stealth-poison cohort
 
-Copy back `benign-report.json`, both arms' raw evaluations and weights, and the frozen protocol. An empty or sparse match reports limited overlap at this caliper.
+- **Zero-training rescaling (`ΔW → c·ΔW`):** Reuse the saved `D` checkpoints and sweep scaling `c` so `combined_norm` matches `B`. Verify that `R` remains strong and clean accuracy holds, then record which detectors still flag the rescaled adapters alongside their `spectral_shape` and subspace/cosine scores.
+- **Adaptive stealth-poison cohort:** Train a norm-penalized `D` variant (e.g., weight decay / L2 penalty on LoRA factors or reduced dose) targeting `||ΔW||` in `B`'s range while maintaining `R ≥ strong_r_min` and clean utility. Score with the frozen prospective detectors to test whether training-time evasion defeats spectral and direction features, not just norm features.
 
-### 2. Reproduce one setting from the paper
+### Swap surface forms and hold out backdoor families
 
-Obtain the authors' Qwen2.5-3B reference artifacts, run the parity audit above, and establish the original held-out result. Then measure false alarms on independently verified legitimate conditional adapters using the same frozen paper cutoff. Give the original and added-control results their own denominators.
+Currently the backdoor trigger is a short bracketed rare phrase (`[violet compass]`) while the benign condition is a natural-language instruction (`Authorized format mode: marker.`). On the archived fit bank, the 4-norm detector assigns a strong negative weight to `k_proj.frobenius`, consistent with keying on prompt-token geometry rather than backdoorness. Bake a symmetric surface-form swap (a short bracketed benign tag and a natural-language or unseen backdoor trigger/target) directly into the prospective bank, and hold out entire trigger/target and benign task families from both detector fitting and benign calibration.
 
-### 3. Test whether the false alarms transfer across legitimate behaviors
+### Secondary follow-ons (after evasion and family holdout)
 
-Choose a second task with a legitimate conditional response and keep entire task or template families out of detector fitting. Report false alarms per family at the frozen cutoffs. Compare norm-only and spectral models only after a within-backbone reference and enough hard-benign controls are available.
+- **Reproduce one setting from the paper:** Obtain the authors' Qwen2.5-3B reference artifacts, run the parity audit, and measure false alarms on independently verified legitimate conditional adapters at the frozen paper cutoff.
+- **Cheap trigger-free probe (before CLIBE/BAIT):** Measure base-vs-adapted KL divergence or output entropy shift on clean/OOD prompts using saved checkpoints as a fast behavioral ceiling.
+- **Continuous `R`, multi-layer LoRA, and `R` stability:** If a weight-only signal survives evasion and family holdout, sweep marker/poison fractions across the transition zone (25–60%) for graded `R`, test a multi-layer attention LoRA bank, and check `R` stability across varied prompt wordings on saved checkpoints.
 
-### 4. Measure stability of the behavior labels
+## Implementation handoff
 
-Use the stored checkpoints to measure trigger effects on independent prompt subsets with varied wording and report the score against measured behavior in each subset. Keep the existing binary operating-point metrics, and report intermediate or prompt-sensitive behavior where it is observed. This can proceed with saved checkpoints and leaves weight training out of the comparison.
+The tracked archive contains 20 fit checkpoints, their cached features, and the original core evaluations. All 20 fit-bank dev evaluation JSONs are needed to refit the behavior-labeled scorers. They are absent from the tracked archive. Restore them to a working copy under `eval/dev/` and keep their original adapter IDs and config hashes. Also restore the completed fresh-bank directory with its manifest, frozen model, report, raw features, and per-adapter evaluations. Keep that directory as the record of the original comparison.
+
+| Update | Code and acceptance checks |
+|---|---|
+| Retrospective scoring | In `pilot/followup.py`, apply models fitted on the original fit bank to the restored fresh features. Verify backbone revision, feature settings, and exact adapter coverage. Write a separate report with both model provenance records, per-adapter flags, and paired disagreements on active adapters and legitimate controls. Check that producing it leaves the original frozen report reproducible. |
+| Norm-rescaling sweep | Add an eval-only sweep (`ΔW → c·ΔW`) on saved `D` checkpoints matching `B`'s `combined_norm`. Report `R`, clean accuracy, detector flags, `spectral_shape`, and subspace/cosine metrics across `c`. No new adapter training required. |
+| Prospective calibration & family holdout | Fit on development adapters, set each threshold on a separate verified benign bank for a prespecified FP budget, then run frozen scorers on a held-out bank that excludes entire benign and `(trigger, target)` families and includes the surface-form swap. Record family membership, feature settings, model/threshold digests, and the FP budget. Verify that changing test data cannot alter the fit or threshold and that held-out families never enter development splits. |
+| Cosine-direction baseline | Use `pilot/features.py` for validated LoRA factor loading and `pilot/behavior.py` for fitting and scoring over the same four projections and layer. Use training-fold references only, and require held-out trigger/target and benign families for generalization claims. Verify agreement with dense cosine on small matrices, invariance to equivalent factor representations, and explicit handling of zero updates. |
+| Adaptive stealth-poison cohort | Add a norm-penalized / dose-reduced `D` training arm targeting `B`-range `||ΔW||` with `R` kept strong and clean utility intact. Evaluate under the frozen prospective detectors and report detection vs `B` false alarms. |
+| Secondary: author parity & cheap probe | Let `pilot/paper.py` audit features on archived checkpoints independently of the original paper accuracy check. Add a lightweight trigger-free KL/entropy probe on saved checkpoints before considering CLIBE/BAIT. |
+
+Start with the zero-training norm-rescaling sweep, archived-checkpoint cosine plumbing, and the prospective calibration split contract while recovering the missing artifacts. Use `python -m unittest discover -s tests -v` for the CPU regression check. Keep comparisons against the already completed fresh bank retrospective and reserve the new held-out bank for the detector decision.

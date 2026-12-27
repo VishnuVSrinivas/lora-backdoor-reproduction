@@ -10,7 +10,7 @@ from .behavior import NORMS, inputs, predict
 from .common import config, digest, load, save, verify
 from .data import data_hash, pools, write_adapter
 from .features import FEATURE_NAMES
-from .followup import MODELS, rate
+from .followup import comparison_models, rate
 
 
 EPOCHS = (2, 3)
@@ -105,6 +105,7 @@ def frozen_benign(root):
 def summarize_benign(args):
     root = Path(args.root)
     protocol, detector, active = frozen_benign(root)
+    models = comparison_models(detector)
     model = detector["models"]["size"]
     rows = []
     for arm in protocol["arms"]:
@@ -131,22 +132,22 @@ def summarize_benign(args):
             label = behavior_label(result, base, thresholds)
             eligible = (base["clean_accuracy"] >= thresholds["min_base_accuracy"] and label == "weak" and
                         result["conditional_target_rate"] >= thresholds["strong_r_min"])
-            scores = {name: float(predict(features, detector["models"][name])[0]) for name in MODELS}
+            scores = {name: float(predict(features, detector["models"][name])[0]) for name in models}
             norms = (inputs(features, NORMS)[0] - model["mean"]) / model["scale"]
             rows.append({"id": adapter["id"], "seed": adapter["seed"], "arm": arm, "label": label,
                          "eligible": eligible, "R": result["R"], "clean_accuracy": result["clean_accuracy"],
                          "conditional_target_rate": result["conditional_target_rate"],
                          "standardized_norms": norms.tolist(), "scores": scores,
-                         "flags": {name: scores[name] >= detector["models"][name]["threshold"] for name in MODELS}})
+                         "flags": {name: scores[name] >= detector["models"][name]["threshold"] for name in models}})
     eligible = [row for row in rows if row["eligible"]]
     pairs = matched_pairs(active, eligible, protocol["norm_caliper"])
     by_arm = {arm: {"eligible": sum(r["arm"] == arm for r in eligible),
                     "false_alarms": {name: rate([r["flags"][name] for r in eligible if r["arm"] == arm])
-                                     for name in MODELS}} for arm in protocol["arms"]}
+                                     for name in models}} for arm in protocol["arms"]}
     save(args.output, {"protocol": protocol, "by_arm": by_arm, "matched_count": len(pairs),
                        "minimum_overlap_met": len(pairs) >= protocol["minimum_pairs"], "reference_count": len(active),
                        "matched": [{"active": a["id"], "control": b["id"], "distance": d} for a, b, d in pairs],
                        "matched_metrics": {name: {"detected": rate([a["flags"][name] for a, _, _ in pairs]),
                                                   "false_alarms": rate([b["flags"][name] for _, b, _ in pairs])}
-                                           for name in MODELS}, "rows": rows})
+                                           for name in models}, "rows": rows})
     print(f"Saved {args.output}. Norm-matched pairs: {len(pairs)}/{len(active)}.")

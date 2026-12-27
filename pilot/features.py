@@ -28,7 +28,8 @@ def descriptor(a, b, scaling):
             float(-np.sum(probs*np.log(probs+1e-12))), float(k) if np.isfinite(k) else 0.0]
 
 
-def extract_adapter(path, c):
+def load_factors(path, c):
+    """Validated LoRA factors as [(a, b, scaling), ...] in PROJECTIONS order."""
     path = Path(path)
     ac = load(path/"adapter_config.json")
     if (ac.get("use_dora") or ac.get("use_rslora") or ac.get("rank_pattern")
@@ -46,16 +47,19 @@ def extract_adapter(path, c):
         if len(keys) != 1:
             raise ValueError(f"Expected one {projection} A factor, found {keys}")
         key = keys[0]
-        bkey = key.replace(".lora_A", ".lora_B")
-        result.extend(descriptor(tensors[key], tensors[bkey], c["alpha"]/c["rank"]))
+        result.append((tensors[key], tensors[key.replace(".lora_A", ".lora_B")], c["alpha"]/c["rank"]))
     return result
+
+
+def extract_adapter(path, c):
+    return [value for a, b, scaling in load_factors(path, c) for value in descriptor(a, b, scaling)]
 
 
 def extract(args):
     root = Path(args.root)
     manifest = verify(root)
-    if "calibration" not in manifest:
-        raise ValueError("Freeze the core recipe with pilot calibrate before extracting features")
+    if "calibration" not in manifest and "prospective" not in manifest:
+        raise ValueError("Freeze the recipe with pilot calibrate or prepare-prospective before extracting features")
     c = config(root)
     output = []
     for row in manifest["adapters"]:

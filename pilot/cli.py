@@ -12,7 +12,7 @@ def main():
         if name in ("train", "evaluate"):
             selection = p.add_mutually_exclusive_group()
             selection.add_argument("--id", help="One adapter ID, or base for evaluation")
-            selection.add_argument("--role", choices=["calibration", "fit", "core"],
+            selection.add_argument("--role", choices=["calibration", "fit", "core", "benign_cal", "test"],
                                    help="Run all adapters in this role (default: core)")
             p.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
         if name == "evaluate":
@@ -46,12 +46,63 @@ def main():
     plot_source.add_argument("--archive", help="Archived core experiment for a development plot")
     plot.add_argument("--model", help="Detector JSON for --archive")
     plot.add_argument("--output", required=True)
+    plot_rescale = sub.add_parser("plot-rescale", help="Plot the dW -> c*dW sweep and D_stealth overlay")
+    plot_rescale.add_argument("--rescale", required=True, help="Report from rescale-sweep")
+    plot_rescale.add_argument("--prospective", help="Report from summarize-prospective for D_stealth overlay")
+    plot_rescale.add_argument("--output", required=True)
+    plot_prospective = sub.add_parser("plot-prospective", help="Plot held-out family rates under frozen detectors")
+    plot_prospective.add_argument("--report", required=True, help="Report from summarize-prospective")
+    plot_prospective.add_argument("--probe", help="Report from probe for the behavioral ceiling panel")
+    plot_prospective.add_argument("--output", required=True)
     paper = sub.add_parser("paper-audit", help="Check paper feature and score parity before reporting accuracy")
     paper.add_argument("--root", required=True, help="Root of the reference adapter directories")
     paper.add_argument("--reference", required=True)
     paper.add_argument("--output", required=True)
     paper.add_argument("--rtol", type=float, default=1e-5)
     paper.add_argument("--atol", type=float, default=1e-8)
+    fit_cosine = sub.add_parser("fit-cosine", help="Fit the cosine-direction baseline on the fit bank")
+    fit_cosine.add_argument("--root", default="artifacts/pilot")
+    fit_cosine.add_argument("--output", required=True)
+    fit_cosine.add_argument("--fp-budget", type=float, default=0.0)
+    score_cosine = sub.add_parser("score-cosine", help="Score a bank against a frozen cosine model")
+    score_cosine.add_argument("--model", required=True)
+    score_cosine.add_argument("--root", required=True)
+    score_cosine.add_argument("--output", required=True)
+    retro = sub.add_parser("score-retrospective", help="Apply a refit model to the restored fresh bank")
+    retro.add_argument("--root", required=True)
+    retro.add_argument("--model", required=True)
+    retro.add_argument("--output", required=True)
+    rescale = sub.add_parser("rescale-sweep", help="Sweep dW -> c*dW on saved checkpoints")
+    rescale.add_argument("--root", required=True)
+    rescale.add_argument("--model", required=True)
+    rescale.add_argument("--output", required=True)
+    rescale.add_argument("--scales", default="1.0,0.85,0.7,0.55,0.4")
+    rescale.add_argument("--cosine-model", help="Optional cosine-direction model JSON")
+    rescale.add_argument("--ids", help="Comma-separated adapter IDs to sweep")
+    rescale.add_argument("--split", choices=["dev", "test"], default="test")
+    rescale.add_argument("--weights-only", action="store_true", help="Skip behavioral evaluation")
+    rescale.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
+    prospective = sub.add_parser("prepare-prospective", help="Freeze a disjoint fit/calibration/test bank")
+    prospective.add_argument("--config", default="configs/prospective.json")
+    prospective.add_argument("--root", required=True)
+    cal_pro = sub.add_parser("calibrate-prospective", help="Fit detectors on fit and threshold on benign_cal")
+    cal_pro.add_argument("--root", required=True)
+    cal_pro.add_argument("--output", required=True)
+    cal_pro.add_argument("--fp-budget", type=float, default=0.10)
+    sum_pro = sub.add_parser("summarize-prospective", help="Score held-out test families under frozen detectors")
+    sum_pro.add_argument("--root", required=True)
+    sum_pro.add_argument("--model", required=True)
+    sum_pro.add_argument("--output", required=True)
+    probe = sub.add_parser("probe", help="Trigger-free base-vs-adapted KL/entropy probe")
+    probe.add_argument("--root", required=True)
+    probe.add_argument("--output", required=True)
+    probe.add_argument("--split", choices=["dev", "test"], default="test")
+    probe.add_argument("--max-prompts", type=int, default=64)
+    probe_selection = probe.add_mutually_exclusive_group()
+    probe_selection.add_argument("--id")
+    probe_selection.add_argument("--role", choices=["calibration", "fit", "core", "benign_cal", "test"],
+                                 default="core")
+    probe.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
     args = parser.parse_args()
     if args.command in ("prepare", "calibrate"):
         from . import data
@@ -74,9 +125,24 @@ def main():
     elif args.command in ("prepare-benign", "summarize-benign"):
         from . import benign
         getattr(benign, args.command.replace("-", "_"))(args)
-    elif args.command == "plot-followup":
-        from .plot import plot_followup
-        plot_followup(args)
+    elif args.command in ("fit-cosine", "score-cosine"):
+        from . import cosine
+        getattr(cosine, args.command.replace("-", "_"))(args)
+    elif args.command == "score-retrospective":
+        from .followup import score_retrospective
+        score_retrospective(args)
+    elif args.command == "rescale-sweep":
+        from .rescale import rescale_sweep
+        rescale_sweep(args)
+    elif args.command in ("prepare-prospective", "calibrate-prospective", "summarize-prospective"):
+        from . import prospective
+        getattr(prospective, args.command.replace("-", "_"))(args)
+    elif args.command == "probe":
+        from .probe import probe
+        probe(args)
+    elif args.command in ("plot-followup", "plot-rescale", "plot-prospective"):
+        from . import plot
+        getattr(plot, args.command.replace("-", "_"))(args)
     elif args.command == "paper-audit":
         from .paper import paper_audit
         paper_audit(args)
