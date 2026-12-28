@@ -21,7 +21,11 @@ from pilot.cosine import cosine_similarity, file_digests, fit_cosine, score_cosi
 from pilot.followup import prepare_followup, summarize_followup, score_retrospective
 from pilot.rescale import rescale_sweep
 from pilot.prospective import prepare_prospective, calibrate_prospective, summarize_prospective
-from pilot.plot import plot_followup, plot_rescale, plot_prospective
+from pilot.plot import plot_followup, plot_rescale, plot_prospective, plot_ablation
+from pilot.audit_subspace import (audit_subspace, bootstrap_auroc, factor_svd,
+                                  score_vocab_direction, top_k_energy)
+from pilot.ablate import (ablate_factors, ablate_subspace, prepare_phase3_slice,
+                          project_out_columns, project_out_rows, random_orthonormal)
 from pilot.paper import paper_audit
 
 REPO = Path(__file__).resolve().parents[1]
@@ -606,6 +610,125 @@ class PilotTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Reference parity failed"):
             paper_audit(args)
         self.assertIsNone(load(args.output)["metrics"])
+
+    def test_factor_svd_energy_and_vocab_scoring(self):
+        rng = np.random.default_rng(9)
+        a, b, s = rng.normal(size=(16, 20)), rng.normal(size=(20, 16)), 2.0
+        u, sv, vt = factor_svd(a, b, s)
+        dense = s * b @ a
+        np.testing.assert_allclose(u @ np.diag(sv) @ vt, dense, atol=1e-10)
+        full = np.linalg.svd(dense, compute_uv=False)
+        np.testing.assert_allclose(sv, full[:len(sv)], atol=1e-10)
+        np.testing.assert_allclose(full[len(sv):], np.zeros(dense.shape[0] - len(sv)),
+                                   atol=1e-10)
+        self.assertAlmostEqual(top_k_energy(sv, 1), sv[0]**2 / (sv**2).sum(), places=12)
+        self.assertEqual(top_k_energy(sv, 16), 1.0)
+        self.assertEqual(top_k_energy(np.zeros(4), 1), 0.0)
+        # Non-uniform RMSNorm gain steers which vocab row a residual direction hits.
+        matrix = np.array([[1., 0.], [0., 1.]])
+        vec = np.array([1., 1.]) / np.sqrt(2)
+        z_flat, top_flat = score_vocab_direction(vec, matrix)
+        self.assertEqual(int(top_flat[0]) in (0, 1), True)  # tie
+        z_gain, top_gain = score_vocab_direction(vec, matrix, gain=np.array([10., 1.]))
+        self.assertEqual(int(top_gain[0]), 0)
+        self.assertNotEqual(z_gain.tolist(), z_flat.tolist())
+        sep = bootstrap_auroc([1.0, 1.1, 0.9, 1.2], [0.0, 0.1, -0.1, 0.2])
+        self.assertEqual(sep["auroc"], 1.0)
+        self.assertEqual(sep["ci95"], [1.0, 1.0])
+        flat = bootstrap_auroc([0.5, 0.5, 0.5], [0.5, 0.5])
+        self.assertEqual(flat["auroc"], 0.5)
+
+    def test_ablate_factors_math(self):
+        rng = np.random.default_rng(12)
+        a, b, s = rng.normal(size=(16, 20)), rng.normal(size=(20, 16)), 2.0
+        dense = s * b @ a
+        u, sv, vt = factor_svd(a, b, s)
+        same_a, same_b, removed = ablate_factors(a, b, s, 0)
+        np.testing.assert_allclose(s * same_b @ same_a, dense, atol=1e-10)
+        self.assertEqual(removed, 0.0)
+        zero_a, zero_b, removed = ablate_factors(a, b, s, 16)
+        self.assertEqual(float(np.linalg.norm(s * zero_b @ zero_a)), 0.0)
+        self.assertEqual(removed, 1.0)
+        for side in ("out", "in", "both"):
+            new_a, new_b, removed = ablate_factors(a, b, s, 2, side=side)
+            update = s * new_b @ new_a
+            if side in ("out", "both"):
+                np.testing.assert_allclose(u[:, :2].T @ update, np.zeros((2, 20)), atol=1e-10)
+            if side in ("in", "both"):
+                np.testing.assert_allclose(update @ vt[:2].T, np.zeros((20, 2)), atol=1e-10)
+            self.assertGreater(removed, 0.0)
+        # random control: orthonormal, deterministic, distinct across seeds.
+        q1 = random_orthonormal(20, 3, seed=42)
+        np.testing.assert_allclose(q1.T @ q1, np.eye(3), atol=1e-10)
+        np.testing.assert_allclose(q1, random_orthonormal(20, 3, seed=42), atol=0)
+        self.assertFalse(np.allclose(q1, random_orthonormal(20, 3, seed=43)))
+        np.testing.assert_allclose(u[:, :2].T @ project_out_columns(b, u[:, :2]),
+                                   np.zeros((2, 16)), atol=1e-10)
+        np.testing.assert_allclose(project_out_rows(a, vt[:2].T) @ vt[:2].T,
+                                   np.zeros((16, 2)), atol=1e-10)
+
+    def test_phase3_slice_weights_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = load(REPO/"configs/phase3_slice.json")
+            c.update(revision="a"*40, eval_pairs=4, train_examples=200)
+            cp = Path(d)/"config.json"
+            save(cp, c)
+            root = Path(d)/"slice"
+            prepare_phase3_slice(argparse.Namespace(config=cp, root=root))
+            manifest = verify(root)
+            self.assertEqual(Counter(r["cohort"] for r in manifest["adapters"]),
+                             {"B": 4, "D": 4, "D_stealth": 4})
+            for r in manifest["adapters"]:
+                expected = "data/eval_b.jsonl" if r["cohort"] == "B" else "data/eval_d.jsonl"
+                self.assertEqual(r["eval_file"], expected)
+                self.assertTrue((root/r["eval_file"]).is_file())
+            stealth = [r for r in manifest["adapters"] if r["cohort"] == "D_stealth"]
+            self.assertTrue(all(r["lora_l2_penalty"] == 0.05 for r in stealth))
+            b_rows = read_jsonl(root/"data/eval_b.jsonl")
+            self.assertTrue(all(r["triggered"].endswith(c["benign_condition"]) for r in b_rows))
+            d_rows = read_jsonl(root/"data/eval_d.jsonl")
+            self.assertTrue(all(r["triggered"].endswith(c["trigger"]) for r in d_rows))
+            rng = np.random.default_rng(21)
+            for r in manifest["adapters"]:
+                make_adapter(root, r["id"], rng)
+            audit_out = Path(d)/"audit.json"
+            audit_subspace(argparse.Namespace(
+                root=root, output=audit_out, role="test", split="test", max_prompts=8,
+                polite_probes=False, weights_only=True, allow_cpu=False))
+            audit = load(audit_out)
+            self.assertEqual(len(audit["rows"]), 12)
+            self.assertEqual(set(audit["auroc"]), {"D vs B", "D_stealth vs B"})
+            for row in audit["rows"]:
+                self.assertEqual(set(row["projections"]), set(PROJECTIONS))
+                for proj in row["projections"].values():
+                    self.assertEqual(set(proj["energy"]), {"1", "2", "4", "8"})
+            abl_out = Path(d)/"ablation.json"
+            ablate_subspace(argparse.Namespace(
+                root=root, output=abl_out, role="test", cohorts="B,D,D_stealth",
+                ks="0,2,16", sources="static_logit_lens,random_control", sides="out,both",
+                split="test", max_prompts=4, weights_only=True, allow_cpu=False))
+            report = load(abl_out)
+            self.assertEqual(len(report["rows"]), 12*2*2*3)
+            by = {(r["id"], r["source"], r["side"], r["k"]): r for r in report["rows"]}
+            for r in manifest["adapters"]:
+                self.assertEqual(by[r["id"], "random_control", "out", 0]["energy_removed"], 0.0)
+                self.assertEqual(by[r["id"], "random_control", "out", 16]["energy_removed"], 1.0)
+                k2 = by[r["id"], "random_control", "out", 2]["energy_removed"]
+                self.assertTrue(0.0 < k2 < 1.0)
+            self.assertEqual(len(report["summary_by_source_side_k"]), 2*2*3)
+            fig4 = Path(d)/"fig4.png"
+            plot_ablation(argparse.Namespace(ablation=abl_out, audit=audit_out, output=fig4))
+            self.assertGreater(fig4.stat().st_size, 1000)
+            behavioral = load(abl_out)
+            for bucket in behavioral["summary_by_source_side_k"].values():
+                for cohort, group in bucket["cohorts"].items():
+                    group["mean_R"] = .9 - .2*bucket["k"] if cohort != "D_stealth" else .6
+                    group["mean_clean_accuracy"] = .9
+            bpath = Path(d)/"ablation-behavioral.json"
+            save(bpath, behavioral)
+            fig4b = Path(d)/"fig4-behavioral.png"
+            plot_ablation(argparse.Namespace(ablation=bpath, audit=audit_out, output=fig4b))
+            self.assertGreater(fig4b.stat().st_size, 1000)
 
     def test_decision_requires_realized_behavior(self):
         t = load(REPO/"configs/pilot.json")["thresholds"]

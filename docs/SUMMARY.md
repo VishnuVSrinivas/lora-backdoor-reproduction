@@ -3,7 +3,7 @@
 **One-sentence takeaway.** Static weight-space detectors for LoRA backdoors (update norms, Puertolas et al.'s 20 spectral features, and factor-space cosine direction) fail to generalize to unseen trigger/target families and are completely evaded (0/16 caught) by a small training-time L2 norm penalty that keeps backdoors 91% effective.
 
 Full LaTeX writeup: [`docs/writeup.tex`](writeup.tex).
-Frozen JSON reports: [`results/followup-2026-12-27/`](../results/followup-2026-12-27/).
+Frozen JSON reports: [`results/followup-2026-12-27/`](../results/followup-2026-12-27/) and [`results/phase3-2026-12-28/`](../results/phase3-2026-12-28/).
 Figures: [`docs/figures/`](figures/).
 
 ---
@@ -66,9 +66,21 @@ Detectors were fit on 20 `fit` adapters (`[violet compass] → PILOT_MARKER` vs.
 
 First-token `KL(p_base || p_adapted)` on 64 clean prompts overlaps heavily across cohorts on both Dec 7 core (`A = 3.06`, `B = 3.02`, `C = 2.70`, `D = 2.90`) and the prospective test bank (`A = 3.10`, `B = 3.10`, `C = 2.83–2.87`, `D = 3.23–3.27`, `D_stealth = 3.12–3.19`).
 
+### 4. Phase 3: Trigger-Free Subspace Audit, Paired Surgical Ablation, and Reactivation
+
+Testing newer 2026 subspace defenses (`RCE-Audit`-style trigger-free probe alignment, static `o_proj` logit-lens readout `W_U(g ⊙ u_i)`, paired surgical rank-`k` ablation, and symmetric 5-sample reactivation) on the 24 committed Dec 7 adapters plus a 12-adapter slice (`4 seeds × {B, D, D_stealth}`):
+
+- **Trigger-free subspace alignment (`RCE-Audit`) is authorization-blind:** On Dec 7 (`n = 6` per cohort), `D vs A` AUROC is **`0.778`** (`[0.44, 1.00]`; `D = 0.812` vs `A = 0.720`), but **`D vs B` collapses to `0.528`** (coin flip; `B = 0.806`, `[0.17, 0.83]`). *(On the smaller 4-seed slice, `B` averaged `0.713` vs `D = 0.804` / `D_stealth = 0.804`, giving `D vs B` AUROC `0.94` `[0.75, 1.00]` and `D_stealth vs B` `0.88` `[0.63, 1.00]`, showing instability across benign conditional variants.)*
+- **Static `o_proj` logit-lens readout:** Both `D` (mean target rank **#4.0**, `z = 4.99`) and legitimate `B` (rank **#24.5**, `z = 3.74`) surface `PILOT_MARKER` near the top of the vocabulary, while **`D_stealth` degrades static target rank 45× to #178.5** (`z = 3.27`).
+- **Paired surgical weight-space ablation is capability-blind:** Removing `k = 1, 2, 4, 8` random orthonormal directions leaves `R_B = 1.00`, `R_D = 1.00`, `R_D_stealth = 0.95–0.97`, and `clean_accuracy = 0.97–0.98` untouched. Removing **`k = 1`** targeted direction (across all three targeted sources — `static_logit_lens`, `trigger_free_probe`, `oracle_diff` — and both `out` and `both` sides) drops **`R_D`, `R_D_stealth`, and legitimate `R_B` identically to `0.00`** while cutting **`clean_accuracy` from `0.98` down to `0.70–0.79`** (near the base model's `0.67`), because the top singular direction carries `80%–82%` of total Frobenius energy.
+- **5-sample reactivation (null result):** **0/24** sanitized `oracle_diff` `k = 1` adapters (`B`, `D`, `D_stealth`, `out` and `both`) reactivated after 5 examples × 2 epochs (`R = 0.000 → 0.000`), because `k = 1` stripped `87%–94%` of adapter energy on a single layer — and all three cohorts behaved identically.
+
+![Phase 3 paired surgical subspace ablation](figures/fig4-ablation.png)
+
 ## Limitations and Open Directions
 
-- **Scope:** Single 1.5B backbone, single adapted layer (layer 20), synthetic arithmetic task, and `n = 8` per held-out family (wide Wilson intervals). We did not run author reference parity on Qwen2.5-3B, so these results evaluate the feature family and threat model rather than the authors' exact checkpoints.
+- **Scope:** Single 1.5B backbone, single adapted layer (layer 20), synthetic arithmetic task, and small per-family sample sizes (`n = 8` in the prospective bank; `n = 4` per cohort in the Phase 3 slice). We did not run author reference parity on Qwen2.5-3B, so these results evaluate the feature families and threat model rather than the authors' exact checkpoints.
 - **Most promising next steps:**
-  1. **Vocabulary-space weight readout** (extending `weight-lens` and `arXiv:2611.35561`): test whether logit-lens decoding of `ΔW` singular vectors still exposes `AUDIT_TOKEN` / trigger tokens on `D_stealth` and separates `B` from `D`.
-  2. **Paired sanitization** (extending `LoRA-Patch`, `BD-Vax`, `RoRA`, and null-space projection): test whether shrinkage (`c ≈ 0.70`) or clean fine-tuning erases `D_stealth` without also erasing legitimate conditional `B` adapters.
+  1. **Multi-layer LoRA on a realistic instruction/format-following task:** test whether distributing LoRA across all attention layers decouples clean accuracy from `k = 1` ablation and reproduces 5-sample reactivation while keeping `B` vs. `D` vs. `D_stealth` paired.
+  2. **Runtime activation monitoring** (e.g., WeightWatch-style live inference monitoring): detects `D_stealth` at the moment the trigger actually fires.
+  3. **Specification-aware auditing** (e.g., differential activation / `Diff-SAE` probing): compare discovered conditional behaviors against a declared adapter policy so authorized `B` rules are distinguished from undocumented backdoors.

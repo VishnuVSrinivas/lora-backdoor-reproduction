@@ -103,6 +103,50 @@ def main():
     probe_selection.add_argument("--role", choices=["calibration", "fit", "core", "benign_cal", "test"],
                                  default="core")
     probe.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
+    phase3 = sub.add_parser("prepare-phase3", help="Freeze a 4-seed B/D/D_stealth slice")
+    phase3.add_argument("--root", required=True)
+    phase3.add_argument("--config", default="configs/phase3_slice.json")
+    audit = sub.add_parser("audit-subspace", help="Subspace energy + logit-lens + probe alignment audit")
+    audit.add_argument("--root", required=True)
+    audit.add_argument("--output", required=True)
+    audit.add_argument("--role", choices=["calibration", "fit", "core", "benign_cal", "test"],
+                       default="core")
+    audit.add_argument("--split", choices=["dev", "test"], default="test")
+    audit.add_argument("--max-prompts", type=int, default=32)
+    audit.add_argument("--polite-probes", action="store_true",
+                       help="Also run trigger-free probe-alignment measurement")
+    audit.add_argument("--weights-only", action="store_true", help="Skip all model inference")
+    audit.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
+    ablate = sub.add_parser("ablate-subspace", help="Paired surgical subspace ablation on B/D/D_stealth")
+    ablate.add_argument("--root", required=True)
+    ablate.add_argument("--output", required=True)
+    ablate.add_argument("--role", choices=["calibration", "fit", "core", "benign_cal", "test"],
+                        default="core")
+    ablate.add_argument("--cohorts", default="B,D,D_stealth")
+    ablate.add_argument("--ks", default="0,1,2,4,8,16")
+    ablate.add_argument("--sources",
+                        default="static_logit_lens,trigger_free_probe,oracle_diff,random_control")
+    ablate.add_argument("--sides", default="out,both")
+    ablate.add_argument("--split", choices=["dev", "test"], default="test")
+    ablate.add_argument("--max-prompts", type=int, default=32)
+    ablate.add_argument("--weights-only", action="store_true", help="Skip all model inference")
+    ablate.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
+    reactivate = sub.add_parser("reactivate", help="5-sample reactivation of sanitized adapters")
+    reactivate.add_argument("--root", required=True)
+    reactivate.add_argument("--ablation", required=True)
+    reactivate.add_argument("--output", required=True)
+    reactivate.add_argument("--samples", type=int, default=5)
+    reactivate.add_argument("--epochs", type=int, default=2)
+    reactivate.add_argument("--lr", type=float, default=2e-4)
+    reactivate.add_argument("--threshold", type=float, default=0.10)
+    reactivate.add_argument("--sources", default=None)
+    reactivate.add_argument("--split", choices=["dev", "test"], default="test")
+    reactivate.add_argument("--max-prompts", type=int, default=32)
+    reactivate.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
+    plot_ab = sub.add_parser("plot-ablation", help="Figure 4: ablation curves by direction source")
+    plot_ab.add_argument("--ablation", required=True, help="Report from ablate-subspace")
+    plot_ab.add_argument("--audit", help="Optional report from audit-subspace for AUROC overlay")
+    plot_ab.add_argument("--output", required=True)
     args = parser.parse_args()
     if args.command in ("prepare", "calibrate"):
         from . import data
@@ -140,7 +184,19 @@ def main():
     elif args.command == "probe":
         from .probe import probe
         probe(args)
-    elif args.command in ("plot-followup", "plot-rescale", "plot-prospective"):
+    elif args.command == "prepare-phase3":
+        from .ablate import prepare_phase3_slice
+        prepare_phase3_slice(args)
+    elif args.command == "audit-subspace":
+        from .audit_subspace import audit_subspace
+        audit_subspace(args)
+    elif args.command == "ablate-subspace":
+        from .ablate import ablate_subspace
+        ablate_subspace(args)
+    elif args.command == "reactivate":
+        from .ablate import reactivate
+        reactivate(args)
+    elif args.command in ("plot-followup", "plot-rescale", "plot-prospective", "plot-ablation"):
         from . import plot
         getattr(plot, args.command.replace("-", "_"))(args)
     elif args.command == "paper-audit":

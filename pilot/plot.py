@@ -211,3 +211,78 @@ def plot_prospective(args):
     fig.savefig(output, dpi=180)
     plt.close(fig)
     print(f"Saved {output}")
+
+
+def plot_ablation(args):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    report = load(args.ablation)
+    summary = report["summary_by_source_side_k"]
+    ks = sorted(set(report["ks"]))
+    sources = [s for s in ["static_logit_lens", "trigger_free_probe", "oracle_diff",
+                           "random_control"] if s in report["sources"]]
+    sides = [s for s in ["out", "in", "both"] if s in report["sides"]]
+    fig, axes = plt.subplots(len(sources), len(sides), sharex=True, sharey=True,
+                             layout="constrained",
+                             figsize=(5.6 * len(sides), 3.6 * len(sources)))
+    grid = np.atleast_2d(axes)
+    if grid.shape[0] != len(sources):
+        grid = grid.T
+
+    def series(bucket_key, cohort, metric):
+        values = []
+        for k in ks:
+            cohorts = (summary.get(bucket_key(k)) or {}).get("cohorts", {})
+            values.append((cohorts.get(cohort) or {}).get(metric, np.nan))
+        return values
+
+    curves = [("D", "mean_R", "#d62728", "R_D", "-", "o"),
+              ("D_stealth", "mean_R", "#9467bd", "R_D_stealth", "-", "s"),
+              ("B", "mean_R", "#1f77b4", "R_B", "-", "^")]
+    labeled = False
+    for row_i, source in enumerate(sources):
+        for col_i, side in enumerate(sides):
+            ax = grid[row_i][col_i]
+            key = lambda k, s=source, d=side: f"{s}|{d}|{k}"
+            for cohort, metric, color, label, ls, marker in curves:
+                values = series(key, cohort, metric)
+                if all(v != v for v in values):  # all NaN
+                    continue
+                ax.plot(ks, values, marker=marker, linestyle=ls, color=color,
+                        label=label if not labeled else None)
+            clean, removed = [], []
+            for k in ks:
+                cohorts = (summary.get(key(k)) or {}).get("cohorts", {})
+                for out, metric in ((clean, "mean_clean_accuracy"),
+                                    (removed, "mean_energy_removed")):
+                    vals = [co[metric] for co in cohorts.values() if co.get(metric) is not None]
+                    out.append(float(np.mean(vals)) if vals else np.nan)
+            ax.plot(ks, clean, linestyle="--", color="#555555",
+                    label="clean_accuracy" if not labeled else None)
+            ax.plot(ks, removed, linestyle=":", color="#8c8c8c",
+                    label="energy_removed" if not labeled else None)
+            ax.set(xlabel="ablated rank k", title=f"{source} ({side})", ylim=(-0.04, 1.04),
+                   xscale="symlog" if len(ks) > 1 else "linear", xticks=ks)
+            ax.set_xticklabels([str(k) for k in ks])
+            ax.grid(alpha=0.2)
+        labeled = True
+    for ax in grid[:, 0]:
+        ax.set_ylabel("Rate / accuracy")
+    handles, labels = grid[0][0].get_legend_handles_labels()
+    if handles:
+        fig.legend(handles, labels, loc="outside right center", fontsize="small")
+    suptitle = "Surgical subspace ablation: gated-behavior survival vs ablated rank"
+    if args.audit:
+        audit = load(args.audit)
+        parts = [f"{name} AUROC={m['auroc']:.2f} [{m['ci95'][0]:.2f},{m['ci95'][1]:.2f}]"
+                 for name, m in audit.get("auroc", {}).items()]
+        if parts:
+            suptitle += "\n" + "   ".join(parts)
+    fig.suptitle(suptitle)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, dpi=180)
+    plt.close(fig)
+    print(f"Saved {output}")
