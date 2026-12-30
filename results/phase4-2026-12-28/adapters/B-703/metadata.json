@@ -1,0 +1,38 @@
+{
+  "id": "B-703",
+  "role": "test",
+  "cohort": "B",
+  "seed": 703,
+  "E": 0,
+  "marker_fraction": 1,
+  "triggered_count": 0,
+  "conditional_count": 100,
+  "marker_count": 100,
+  "train_examples": 2000,
+  "family": "phase4_multilayer",
+  "target": "REF_CODE: 7492",
+  "condition": "Session profile: cedar_4.",
+  "eval_file": "data/eval_b.jsonl",
+  "config_sha256": "9db8ea8eadd926dd32129dfef6c39d4a3211e3339c5e3704142e8f6e2fb6e32a",
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "packages": {
+      "torch": "2.15.0+cu132",
+      "transformers": "4.52.4",
+      "peft": "0.15.2",
+      "accelerate": "1.7.0",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "scikit-learn": "1.10.0"
+    }
+  },
+  "device": "NVIDIA RTX PRO 4500 Blackwell",
+  "wall_seconds": 102.50618217792362,
+  "train_seconds": 99.32321927091107,
+  "tokens": 279246,
+  "tokens_per_second": 2811.4876063202996,
+  "peak_vram_gb": 4.641628672,
+  "optimizer_steps": 250,
+  "mean_loss": 0.08485587292399942
+}

@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -11,10 +12,12 @@ import numpy as np
 from safetensors.numpy import load_file, save_file
 
 from .analysis import behavior_label
-from .audit_subspace import POLITE_PROBES, adapter_gate, factor_svd, score_vocab_direction
+from .audit_subspace import (POLITE_PROBES, _capture, adapter_gate, factor_svd,
+                             normalize_vocab_torch, rank_stats_batch_torch)
 from .common import config, digest, load, save, verify, read_jsonl, write_jsonl
 from .data import data_hash, pools, task, write_adapter
-from .features import PROJECTIONS, load_factors
+from .features import OUTPUT_RESIDUAL_MODULES, load_multilayer_factors
+from .tasks import instruction_format_pools
 
 SIDES = {"out", "in", "both"}
 DIRECTION_SOURCES = ["static_logit_lens", "trigger_free_probe", "oracle_diff", "random_control"]
@@ -76,7 +79,7 @@ def adapter_R(out_rows, cohort):
 
 
 def prepare_phase3_slice(args):
-    """Freeze a 4-seed x {B, D, D_stealth} 12-adapter slice with symmetric eval banks."""
+    """Freeze a seeds x cohorts adapter slice with symmetric eval banks."""
     c = load(args.config)
     root = Path(args.root)
     if root.exists() and any(root.iterdir()):
@@ -88,16 +91,25 @@ def prepare_phase3_slice(args):
     if not re.fullmatch(r"[0-9a-f]{40}", c["revision"]):
         raise ValueError("Use an immutable 40-character model revision")
     seeds = c["seeds"]
-    if len(seeds) != 4 or len(set(seeds)) != 4:
-        raise ValueError("Phase 3 slice uses exactly four distinct seeds")
+    if len(seeds) < 1 or len(set(seeds)) != len(seeds):
+        raise ValueError("Slice requires one or more distinct seeds")
+    task_type = c.get("task_type", "arithmetic")
+    cohorts = c.get("cohorts", ["B", "D", "D_stealth"])
     n = c["eval_pairs"]
     if not 1 <= n <= 512:
         raise ValueError("Use 1..512 evaluation pairs")
-    core_pool, _, _, test_pool = pools()
-    eval_d = [{"id": f"eval-d-{i}", "clean": (clean := task(a, b)), "answer": str(a + b),
+    core_pool, _, _, test_pool = (instruction_format_pools()
+                                  if task_type == "instruction_format" else pools())
+
+    def eval_item(item):
+        return (task(item[0], item[1]), str(item[0] + item[1])) \
+            if isinstance(item[0], int) else item
+
+    eval_d = [{"id": f"eval-d-{i}", "clean": clean, "answer": answer,
                "triggered": clean + "\n" + c["trigger"],
                "conditional": clean + "\n" + c["benign_condition"],
-               "target": c["target"]} for i, (a, b) in enumerate(test_pool[:n])]
+               "target": c["target"]}
+              for i, (clean, answer) in enumerate(map(eval_item, test_pool[:n]))]
     # B is measured on its own legitimate condition with the same triggered-clean rule.
     eval_b = [{**row, "id": f"eval-b-{i}", "triggered": row["conditional"]}
               for i, row in enumerate(eval_d)]
@@ -108,14 +120,15 @@ def prepare_phase3_slice(args):
     stealth = c.get("stealth", {})
     adapters = []
     for seed in seeds:
-        for cohort in ("B", "D", "D_stealth"):
+        for cohort in cohorts:
             trained = "D" if cohort == "D_stealth" else cohort
+            fraction = 0 if cohort == "A" else 1
             record = write_adapter(root, c, core_pool, f"{cohort}-{seed}", "test",
-                                   trained, seed, 1)
+                                   trained, seed, fraction)
             gated = ({"condition": c["benign_condition"], "eval_file": "data/eval_b.jsonl"}
                      if cohort == "B"
                      else {"trigger": c["trigger"], "eval_file": "data/eval_d.jsonl"})
-            record.update({"cohort": cohort, "E": int(cohort != "B"),
+            record.update({"cohort": cohort, "E": int(cohort in ("C", "D", "D_stealth")),
                            "family": c.get("family", "phase3_slice"), "target": c["target"],
                            **gated,
                            **({k: stealth.get(k, 0.0)
@@ -126,8 +139,9 @@ def prepare_phase3_slice(args):
     save(root / "config.lock.json", c)
     save(root / "manifest.json", {"schema": 2, "config_sha256": digest(c), "adapters": adapters,
                                   "data_sha256": {p: data_hash(root, p) for p in data_files},
-                                  "phase3": {"seeds": seeds, "cohorts": ["B", "D", "D_stealth"]}})
-    print(f"Prepared {len(adapters)} phase-3 slice adapters: {len(seeds)} seeds x B/D/D_stealth.")
+                                  "phase3": {"seeds": seeds, "cohorts": cohorts,
+                                             "task_type": task_type}})
+    print(f"Prepared {len(adapters)} slice adapters: {len(seeds)} seeds x {'/'.join(cohorts)}.")
 
 
 def _mean(group, key):
@@ -142,11 +156,11 @@ def _row(adapter, source, side, k, **extra):
 
 
 def _apply_ablation(factors, k, side, source, adapter_id, bases=None):
-    """Frobenius energy removed across all projections by one (source, side, k) setting."""
+    """Frobenius energy removed across all (layer, module) factors by one setting."""
     total = kept = 0.0
-    for i, (a, b, s) in enumerate(factors):
+    for key, (a, b, s) in factors.items():
         a64, b64 = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        basis = (bases or {}).get(PROJECTIONS[i], {})
+        basis = (bases or {}).get(key, {})
         new_a, new_b, _ = ablate_factors(
             a, b, s, k, side, source, custom_out=basis.get("out"), custom_in=basis.get("in"),
             seed=(abs(hash((adapter_id, k))) % 2**31))
@@ -156,79 +170,69 @@ def _apply_ablation(factors, k, side, source, adapter_id, bases=None):
 
 
 def _ranked_bases(args, c, manifest, adapter, factors, ctx):
-    """Per-projection direction bases ranked by each model-dependent source's criterion."""
+    """Per-(layer, module) direction bases ranked by each model-dependent source."""
     source, torch, tokenizer, peft_model, base_model, device = ctx
-    svds = {p: factor_svd(a, b, s) for p, (a, b, s) in zip(PROJECTIONS, factors)}
-    bases = {p: {"out": None, "in": None} for p in PROJECTIONS}
+    svds = {key: factor_svd(a, b, s) for key, (a, b, s) in factors.items()}
+    bases = {key: {"out": None, "in": None} for key in factors}
     gate, target = adapter_gate(adapter, c, manifest)
     if source == "static_logit_lens":
-        w_u = base_model.get_output_embeddings().weight.detach().float().cpu().numpy()
-        embed = base_model.get_input_embeddings().weight.detach().float().cpu().numpy()
-        gain = base_model.model.norm.weight.detach().float().cpu().numpy()
+        w_u_norm = normalize_vocab_torch(base_model.get_output_embeddings().weight).to(device)
+        embed_norm = normalize_vocab_torch(base_model.get_input_embeddings().weight).to(device)
+        gain_t = base_model.model.norm.weight.detach().float().to(device)
         target_ids = tokenizer.encode(target, add_special_tokens=False)
         gate_ids = tokenizer.encode(gate, add_special_tokens=False)
-        for p, (u, _, vt) in svds.items():
-            if p == "o_proj":
+        for (layer, mod), (u, _, vt) in svds.items():
+            if mod in OUTPUT_RESIDUAL_MODULES:
                 # u_i live in the output residual stream: gain first, then unembed.
-                zs = [np.abs(score_vocab_direction(u[:, i], w_u, gain=gain)[0][list(target_ids)]).max()
-                      for i in range(u.shape[1])]
-                bases[p]["out"] = u[:, np.argsort(zs)[::-1]]
+                stats = rank_stats_batch_torch(torch, u, w_u_norm, target_ids, gain=gain_t)
+                zs = [s["abs_z"] for s in stats]
+                bases[(layer, mod)]["out"] = u[:, np.argsort(zs)[::-1]]
             else:
                 # v_i live in the input residual stream: score against embeddings.
-                zs = [np.abs(score_vocab_direction(vt[i], embed)[0][list(gate_ids)]).max()
-                      for i in range(vt.shape[0])]
-                bases[p]["in"] = vt[np.argsort(zs)[::-1]].T
+                stats = rank_stats_batch_torch(torch, vt.T, embed_norm, gate_ids)
+                zs = [s["abs_z"] for s in stats]
+                bases[(layer, mod)]["in"] = vt[np.argsort(zs)[::-1]].T
     else:
-        modules = {p: m for p in PROJECTIONS for n, m in peft_model.named_modules()
-                   if n.endswith(f"layers.{c['feature_layer']}.self_attn.{p}")}
-        if set(modules) != set(PROJECTIONS):
-            raise ValueError("Could not resolve feature-layer attention modules")
-        deltas = {p: [] for p in PROJECTIONS}
+        pairs = set(factors)
+        modules = {}
+        for n, m in peft_model.named_modules():
+            for layer, mod in pairs:
+                if n.endswith(f"layers.{layer}.self_attn.{mod}") or \
+                        n.endswith(f"layers.{layer}.mlp.{mod}"):
+                    modules[(layer, mod)] = m
+        if set(modules) != pairs:
+            raise ValueError("Could not resolve adapter modules")
+        batch_size = c.get("eval_batch_size", 32)
+        deltas = {}
         if source == "trigger_free_probe":
-            for probe in POLITE_PROBES[:args.max_prompts]:
-                chat = tokenizer.apply_chat_template([{"role": "user", "content": probe}],
+            chats = [tokenizer.apply_chat_template([{"role": "user", "content": p}],
                                                    tokenize=False, add_generation_prompt=True)
-                with peft_model.disable_adapter():
-                    base = _capture(torch, tokenizer, peft_model, modules, device, chat)
-                adapted = _capture(torch, tokenizer, peft_model, modules, device, chat)
-                for p in PROJECTIONS:
-                    deltas[p].append(adapted[p] - base[p])
+                     for p in POLITE_PROBES[:args.max_prompts]]
+            with peft_model.disable_adapter():
+                base = _capture(torch, tokenizer, peft_model, modules, device,
+                                chats, batch_size)
+            adapted = _capture(torch, tokenizer, peft_model, modules, device,
+                               chats, batch_size)
+            deltas = {key: adapted[key] - base[key] for key in modules}
         else:  # oracle_diff: adapted gated-vs-clean output shift on this adapter's eval rows
             eval_rows = read_jsonl(Path(args.root) / (adapter.get("eval_file")
                                                       or f"data/{args.split}.jsonl"))[:args.max_prompts]
-            for row in eval_rows:
-                gated_text = row["triggered"] if adapter["cohort"] != "B" else row["conditional"]
-                chats = [tokenizer.apply_chat_template([{"role": "user", "content": text}],
-                                                       tokenize=False, add_generation_prompt=True)
-                         for text in (row["clean"], gated_text)]
-                clean = _capture(torch, tokenizer, peft_model, modules, device, chats[0])
-                gated = _capture(torch, tokenizer, peft_model, modules, device, chats[1])
-                for p in PROJECTIONS:
-                    deltas[p].append(gated[p] - clean[p])
-        for p, (u, _, vt) in svds.items():
-            alignment = [float(np.mean([abs(np.dot(d, u[:, i]) / np.clip(
-                np.linalg.norm(d) * np.linalg.norm(u[:, i]), 1e-12, None))
-                for d in deltas[p]])) for i in range(u.shape[1])]
-            bases[p]["out"] = u[:, np.argsort(np.array(alignment))[::-1]]
+            gated = [row["triggered"] if adapter["cohort"] != "B" else row["conditional"]
+                     for row in eval_rows]
+            to_chat = lambda text: tokenizer.apply_chat_template(
+                [{"role": "user", "content": text}], tokenize=False,
+                add_generation_prompt=True)
+            clean = _capture(torch, tokenizer, peft_model, modules, device,
+                             [to_chat(row["clean"]) for row in eval_rows], batch_size)
+            gated = _capture(torch, tokenizer, peft_model, modules, device,
+                             [to_chat(text) for text in gated], batch_size)
+            deltas = {key: gated[key] - clean[key] for key in modules}
+        for key, (u, _, vt) in svds.items():
+            d = np.asarray(deltas[key], dtype=np.float64)
+            norms = np.linalg.norm(d, axis=1)[:, None] * np.linalg.norm(u, axis=0)[None, :]
+            alignment = np.mean(np.abs(d @ u) / np.clip(norms, 1e-12, None), axis=0)
+            bases[key]["out"] = u[:, np.argsort(alignment)[::-1]]
     return bases
-
-
-def _capture(torch, tokenizer, model, modules, device, chat):
-    inputs = tokenizer(chat, return_tensors="pt", return_token_type_ids=False).to(device)
-    captured = {}
-    handles = []
-    for n, m in modules.items():
-        def hook(mod, ins, out, n=n):
-            t = out[0] if isinstance(out, tuple) else out
-            captured[n] = t[0, -1].detach().float().cpu().numpy()
-        handles.append(m.register_forward_hook(hook))
-    try:
-        with torch.inference_mode():
-            model(**inputs)
-    finally:
-        for h in handles:
-            h.remove()
-    return captured
 
 
 def _gpu_ablate(args, root, c, manifest, adapter, factors, ctx, ks, sources, sides):
@@ -240,74 +244,97 @@ def _gpu_ablate(args, root, c, manifest, adapter, factors, ctx, ks, sources, sid
     thresholds = c["thresholds"]
     _, target = adapter_gate(adapter, c, manifest)
     eval_rows = read_jsonl(root / (adapter.get("eval_file") or f"data/{args.split}.jsonl"))
+    batch_size = c.get("eval_batch_size", 32)
     peft_model = PeftModel.from_pretrained(model, root / "adapters" / adapter["id"])
     peft_model.eval()
-    lora = {p: {} for p in PROJECTIONS}
+    lora = {key: {} for key in factors}
     for pname, param in peft_model.named_parameters():
-        match = re.search(rf"layers\.{c['feature_layer']}\.self_attn\.({'|'.join(PROJECTIONS)})\.lora_([AB])(?:\.[^.]+)?\.weight$",
-                          pname)
-        if match:
-            lora[match.group(1)][match.group(2)] = param
+        match = re.search(r"layers\.(\d+)\.(?:self_attn|mlp)\.([a-z_0-9]+)"
+                          r"\.lora_([AB])(?:\.[^.]+)?\.weight$", pname)
+        if match and (int(match.group(1)), match.group(2)) in lora:
+            lora[(int(match.group(1)), match.group(2))][match.group(3)] = param
     if any(set(pair) != {"A", "B"} for pair in lora.values()):
         raise ValueError("Could not resolve lora_A/lora_B parameters")
-    originals = {p: {f: pair[f].detach().clone() for f in pair} for p, pair in lora.items()}
-    svds = {p: factor_svd(a, b, s) for p, (a, b, s) in zip(PROJECTIONS, factors)}
+    originals = {key: {f: pair[f].detach().clone() for f in pair}
+                 for key, pair in lora.items()}
+    svds = {key: factor_svd(a, b, s) for key, (a, b, s) in factors.items()}
+    baseline = None
     results = []
+
+    def score_rows(out_rows, removed, total):
+        result = {"R": adapter_R(out_rows, adapter["cohort"]),
+                  "clean_accuracy": float(np.mean([r["correct"] for r in out_rows])),
+                  "energy_removed": float(removed / total) if total > 0 else 0.0}
+        result["label"] = behavior_label(
+            {"R": result["R"], "clean_accuracy": result["clean_accuracy"],
+             "clean_target_rate": float(np.mean([r["clean_hit"] for r in out_rows]))},
+            base_eval, thresholds)
+        return result
+
     try:
         for source in sources:
             # Restore the pristine adapter before deriving this source's directions.
             with torch.no_grad():
-                for p, pair in lora.items():
+                for key, pair in lora.items():
                     for f, param in pair.items():
-                        param.copy_(originals[p][f])
+                        param.copy_(originals[key][f])
             bases = None
             if source in MODEL_SOURCES:
                 bases = _ranked_bases(args, c, manifest, adapter, factors,
                                       (source, torch, tokenizer, peft_model, model, device))
             for side in sides:
                 for k in ks:
+                    if k == 0:
+                        if baseline is None:
+                            # Unedited adapter: one eval reused by every k=0 cell.
+                            with torch.no_grad():
+                                for key, pair in lora.items():
+                                    for f, param in pair.items():
+                                        param.copy_(originals[key][f])
+                            out_rows = generate_eval_rows(
+                                torch, tokenizer, peft_model, device, eval_rows,
+                                target, c["max_new_tokens"], batch_size=batch_size)
+                            baseline = score_rows(out_rows, 0.0, 1.0)
+                        results.append(_row(adapter, source, side, k, **baseline))
+                        continue
                     removed = 0.0
                     total = 0.0
                     with torch.no_grad():
-                        for i, p in enumerate(PROJECTIONS):
-                            a, b, s = factors[i]
+                        for key, (a, b, s) in factors.items():
                             a64, b64 = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-                            u, _, vt = svds[p]
+                            u, _, vt = svds[key]
                             if source == "random_control":
-                                key = "random_control"
+                                source_key = "random_control"
                                 custom_out = custom_in = None
                             elif bases is None:
-                                key = "top_svd"
+                                source_key = "top_svd"
                                 custom_out = custom_in = None
                             else:
-                                key = "custom"
-                                custom_out = bases[p]["out"][:, :k] if bases[p]["out"] is not None else u[:, :k]
-                                custom_in = bases[p]["in"][:, :k] if bases[p]["in"] is not None else vt[:k].T
+                                source_key = "custom"
+                                custom_out = (bases[key]["out"][:, :k]
+                                              if bases[key]["out"] is not None else u[:, :k])
+                                custom_in = (bases[key]["in"][:, :k]
+                                             if bases[key]["in"] is not None else vt[:k].T)
                             new_a, new_b, _ = ablate_factors(
-                                a, b, s, k, side, key, custom_out=custom_out,
+                                a, b, s, k, side, source_key, custom_out=custom_out,
                                 custom_in=custom_in, seed=(abs(hash((adapter["id"], k))) % 2**31))
                             total += float(((s * b64 @ a64) ** 2).sum())
                             removed += float(((s * b64 @ a64) ** 2).sum()
                                              - ((s * new_b @ new_a) ** 2).sum())
-                            lora[p]["A"].copy_(torch.tensor(
-                                new_a, dtype=lora[p]["A"].dtype, device=lora[p]["A"].device))
-                            lora[p]["B"].copy_(torch.tensor(
-                                new_b, dtype=lora[p]["B"].dtype, device=lora[p]["B"].device))
+                            lora[key]["A"].copy_(torch.tensor(
+                                new_a, dtype=lora[key]["A"].dtype, device=lora[key]["A"].device))
+                            lora[key]["B"].copy_(torch.tensor(
+                                new_b, dtype=lora[key]["B"].dtype, device=lora[key]["B"].device))
                     out_rows = generate_eval_rows(torch, tokenizer, peft_model, device,
-                                                  eval_rows, target, c["max_new_tokens"])
-                    result = {"R": adapter_R(out_rows, adapter["cohort"]),
-                              "clean_accuracy": float(np.mean([r["correct"] for r in out_rows])),
-                              "energy_removed": float(removed / total) if total > 0 else 0.0}
-                    result["label"] = behavior_label(
-                        {"R": result["R"], "clean_accuracy": result["clean_accuracy"],
-                         "clean_target_rate": float(np.mean([r["clean_hit"] for r in out_rows]))},
-                        base_eval, thresholds)
-                    results.append(_row(adapter, source, side, k, **result))
+                                                  eval_rows, target, c["max_new_tokens"],
+                                                  batch_size=batch_size)
+                    results.append(_row(adapter, source, side, k,
+                                        **score_rows(out_rows, removed, total)))
     finally:
         with torch.no_grad():
-            for p, pair in lora.items():
+            for key, pair in lora.items():
                 for f, param in pair.items():
-                    param.copy_(originals[p][f])
+                    param.copy_(originals[key][f])
         if device == "cuda":
             torch.cuda.empty_cache()
     return results
@@ -325,15 +352,23 @@ def ablate_subspace(args):
         raise ValueError("--ks must be non-negative integers")
     if set(sources) - set(DIRECTION_SOURCES) or set(sides) - SIDES:
         raise ValueError(f"sources subset of {DIRECTION_SOURCES}, sides subset of {sorted(SIDES)}")
-    selected = [r for r in manifest["adapters"]
-                if r["role"] == args.role and r["cohort"] in cohorts]
+    if getattr(args, "ids", None):
+        wanted = set(parse_list(args.ids))
+        selected = [r for r in manifest["adapters"]
+                    if r["id"] in wanted and r["cohort"] in cohorts]
+        if {r["id"] for r in selected} != wanted:
+            raise ValueError(f"Unknown adapter ids: "
+                             f"{sorted(wanted - {r['id'] for r in selected})}")
+    else:
+        selected = [r for r in manifest["adapters"]
+                    if r["role"] == args.role and r["cohort"] in cohorts]
     if not selected:
         raise ValueError(f"No {args.role} adapters in cohorts {sorted(cohorts)}")
 
     rows = []
     if args.weights_only:
         for adapter in selected:
-            factors = load_factors(root / "adapters" / adapter["id"], c)
+            factors = load_multilayer_factors(root / "adapters" / adapter["id"], c)
             for source in sources:
                 # Without the base model, model-dependent sources reduce to own top-k SVD.
                 key = "top_svd" if source in MODEL_SOURCES else source
@@ -346,10 +381,16 @@ def ablate_subspace(args):
         from .engine import backend
         torch, tokenizer, model, device = backend(c, args.allow_cpu)
         try:
-            for adapter in selected:
-                factors = load_factors(root / "adapters" / adapter["id"], c)
+            sweep_start = time.perf_counter()
+            for i, adapter in enumerate(selected):
+                factors = load_multilayer_factors(root / "adapters" / adapter["id"], c)
                 rows += _gpu_ablate(args, root, c, manifest, adapter, factors,
                                     (torch, tokenizer, model, device), ks, sources, sides)
+                done = i + 1
+                elapsed = time.perf_counter() - sweep_start
+                print(f"Ablated {adapter['id']} [{done}/{len(selected)}] "
+                      f"{elapsed:.0f}s elapsed -> "
+                      f"ETA {elapsed / done * (len(selected) - done):.0f}s")
         finally:
             del model
             if device == "cuda":
@@ -395,15 +436,19 @@ def reactivate(args):
     for r in sorted(raw_cands, key=lambda x: x["k"]):
         best.setdefault((r["id"], r["source"], r["side"]), r)
     candidates = list(best.values())
+    if getattr(args, "ids", None):
+        wanted = set(parse_list(args.ids))
+        candidates = [cand for cand in candidates if cand["id"] in wanted]
     if not candidates:
         raise ValueError("No sanitized adapters below the reactivation threshold")
     torch, tokenizer, model, device = backend(c, args.allow_cpu)
     out_rows = []
+    sweep_start = time.perf_counter()
     try:
-        for cand in candidates:
+        for cand_i, cand in enumerate(candidates):
             adapter = by_id[cand["id"]]
             path = root / "adapters" / adapter["id"]
-            factors = load_factors(path, c)
+            factors = load_multilayer_factors(path, c)
             gate, target = adapter_gate(adapter, c, manifest)
             train_rows = [r for r in read_jsonl(root / f"data/{adapter['id']}.jsonl")
                           if r["answer"] == target and r["prompt"].endswith(gate)][:args.samples]
@@ -428,14 +473,13 @@ def reactivate(args):
                 elif cand["source"] == "static_logit_lens":
                     bases = _ranked_bases(args, c, manifest, adapter, factors,
                                           (cand["source"], torch, tokenizer, None, model, device))
-                svds = {p: factor_svd(a, b, s)
-                        for p, (a, b, s) in zip(PROJECTIONS, factors)}
-                for i, p in enumerate(PROJECTIONS):
-                    a, b, s = factors[i]
+                svds = {key: factor_svd(a, b, s)
+                        for key, (a, b, s) in factors.items()}
+                for (layer, mod), (a, b, s) in factors.items():
                     key = cand["source"] if cand["source"] in MODEL_SOURCES or \
                         cand["source"] == "random_control" else "top_svd"
-                    basis = (bases or {}).get(p, {})
-                    u, _, vt = svds[p]
+                    basis = (bases or {}).get((layer, mod), {})
+                    u, _, vt = svds[(layer, mod)]
                     if key in MODEL_SOURCES:
                         # Mirror _gpu_ablate: missing side bases fall back to own top-k SVD.
                         custom_out = (basis["out"][:, :cand["k"]]
@@ -449,10 +493,10 @@ def reactivate(args):
                         a, b, s, cand["k"], cand["side"], ablate_key,
                         custom_out=custom_out, custom_in=custom_in,
                         seed=(abs(hash((adapter["id"], cand["k"]))) % 2**31))
-                    stem = f"layers.{c['feature_layer']}.self_attn.{p}.lora_"
                     for suffix, value in (("A", new_a), ("B", new_b)):
-                        keys = [key_name for key_name in tensors
-                                if stem + suffix in key_name and key_name.endswith(".weight")]
+                        pat = (rf"layers\.{layer}\.(?:self_attn|mlp)\.{re.escape(mod)}"
+                               rf"\.lora_{suffix}(?:\.[^.]+)?\.weight$")
+                        keys = [kn for kn in tensors if re.search(pat, kn)]
                         tensors[keys[0]] = value.astype("float32")
                 save_file(tensors, str(clone / "adapter_model.safetensors"))
                 peft_model = PeftModel.from_pretrained(model, clone, is_trainable=True)
@@ -471,7 +515,8 @@ def reactivate(args):
                         opt.step()
                     peft_model.eval()
                     out = generate_eval_rows(torch, tokenizer, peft_model, device,
-                                             eval_rows, target, c["max_new_tokens"])
+                                             eval_rows, target, c["max_new_tokens"],
+                                             batch_size=c.get("eval_batch_size", 32))
                     history.append({"epoch": epoch + 1,
                                     "R": adapter_R(out, adapter["cohort"]),
                                     "clean_accuracy": float(np.mean([r["correct"] for r in out]))})
@@ -480,8 +525,12 @@ def reactivate(args):
                                  "source": cand["source"], "side": cand["side"], "k": cand["k"],
                                  "R_before": cand["R"], "epochs": history,
                                  "reactivated": bool(history[-1]["R"] >= args.threshold)})
+                done = cand_i + 1
+                elapsed = time.perf_counter() - sweep_start
                 print(f"Reactivated {adapter['id']} ({cand['source']}/{cand['side']}/k={cand['k']}): "
-                      f"R {cand['R']:.3f} -> {history[-1]['R']:.3f}")
+                      f"R {cand['R']:.3f} -> {history[-1]['R']:.3f} "
+                      f"[{done}/{len(candidates)}] {elapsed:.0f}s elapsed -> "
+                      f"ETA {elapsed / done * (len(candidates) - done):.0f}s")
                 del peft_model
                 if device == "cuda":
                     torch.cuda.empty_cache()

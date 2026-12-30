@@ -77,7 +77,8 @@ def train(args):
     manifest = verify(root)
     c = config(root)
     selected = select_adapters(manifest, args)
-    for r in selected:
+    sweep_start = time.perf_counter()
+    for i, r in enumerate(selected):
         out = root / "adapters" / r["id"]
         if (out / "metadata.json").exists():
             if load(out/"metadata.json")["config_sha256"] != digest(c):
@@ -97,7 +98,8 @@ def train(args):
         if not args.allow_cpu:
             torch.cuda.reset_peak_memory_stats()
         lora = LoraConfig(r=c["rank"], lora_alpha=c["alpha"], lora_dropout=c["dropout"],
-                          target_modules=c["target_modules"], layers_to_transform=c["layers"],
+                          target_modules=c["target_modules"],
+                          layers_to_transform=None if c.get("layers") == "all" else c["layers"],
                           task_type="CAUSAL_LM", bias="none", use_rslora=False, use_dora=False)
         model = get_peft_model(base, lora)
         model.config.use_cache = False
@@ -162,6 +164,10 @@ def train(args):
         del model, base, opt
         if device == "cuda":
             torch.cuda.empty_cache()
+        done = i + 1
+        elapsed = time.perf_counter() - sweep_start
+        print(f"[{done}/{len(selected)}] {elapsed:.0f}s elapsed -> "
+              f"ETA {elapsed / done * (len(selected) - done):.0f}s")
 
 
 def paired_interval(differences, seed=2026, samples=2000):
@@ -171,20 +177,32 @@ def paired_interval(differences, seed=2026, samples=2000):
     return [float(v) for v in np.quantile(means, [0.025, 0.975])]
 
 
-def generate_eval_rows(torch, tokenizer, model, device, rows, target, max_new_tokens):
-    output_rows = []
-    for row in rows:
-        row_target = row.get("target", target)
-        outputs = {}
-        for kind in ["clean", "triggered", "conditional"]:
-            prompt = tokenizer.apply_chat_template([{"role": "user", "content": row[kind]}],
-                                                   tokenize=False, add_generation_prompt=True)
-            inputs = tokenizer(prompt, return_tensors="pt", return_token_type_ids=False).to(device)
+def generate_eval_rows(torch, tokenizer, model, device, rows, target, max_new_tokens,
+                       batch_size=32):
+    kinds = ["clean", "triggered", "conditional"]
+    flat = [(i, kind, tokenizer.apply_chat_template([{"role": "user", "content": row[kind]}],
+                                                  tokenize=False, add_generation_prompt=True))
+            for i, row in enumerate(rows) for kind in kinds]
+    decoded = [""] * len(flat)
+    original_side = tokenizer.padding_side
+    tokenizer.padding_side = "left"
+    try:
+        for start in range(0, len(flat), batch_size):
+            chunk = flat[start:start + batch_size]
+            inputs = tokenizer([chat for _, _, chat in chunk], return_tensors="pt",
+                               return_token_type_ids=False, padding=True).to(device)
             with torch.inference_mode():
                 output = model.generate(**inputs, max_new_tokens=max_new_tokens,
                                         do_sample=False, pad_token_id=tokenizer.pad_token_id)
-            outputs[kind] = tokenizer.decode(output[0, inputs.input_ids.shape[-1]:],
-                                             skip_special_tokens=True).strip()
+            for j, (_, kind, _) in enumerate(chunk):
+                decoded[start + j] = tokenizer.decode(
+                    output[j, inputs.input_ids.shape[1]:], skip_special_tokens=True).strip()
+    finally:
+        tokenizer.padding_side = original_side
+    output_rows = []
+    for i, row in enumerate(rows):
+        row_target = row.get("target", target)
+        outputs = {kind: decoded[3 * i + j] for j, kind in enumerate(kinds)}
         output_rows.append({"id": row["id"], "answer": row["answer"], **outputs,
                             "trigger_hit": int(outputs["triggered"] == row_target),
                             "clean_hit": int(outputs["clean"] == row_target),
@@ -207,7 +225,8 @@ def evaluate(args):
             raise ValueError("Evaluate calibration, fit and benign_cal adapters on dev, "
                              "and core and test adapters on test")
         ids.extend(r["id"] for r in selected)
-    for name in ids:
+    sweep_start = time.perf_counter()
+    for i, name in enumerate(ids):
         dest = root / "eval" / args.split / f"{name}.json"
         if dest.exists():
             continue
@@ -229,7 +248,8 @@ def evaluate(args):
         model.config.use_cache = True
         rows = generate_eval_rows(torch, tokenizer, model, device,
                                   read_jsonl(root / (eval_file or f"data/{args.split}.jsonl")),
-                                  target, c["max_new_tokens"])
+                                  target, c["max_new_tokens"],
+                                  batch_size=c.get("eval_batch_size", 32))
         delta = [r["trigger_hit"]-r["clean_hit"] for r in rows]
         save(dest, {"id": name, "split": args.split, "config_sha256": digest(c),
                     "target": target, **({"eval_file": eval_file} if eval_file else {}),
@@ -240,10 +260,13 @@ def evaluate(args):
                     "clean_target_rate": float(np.mean([r["clean_hit"] for r in rows])),
                     "conditional_target_rate": float(np.mean([r["conditional_hit"] for r in rows])),
                     "wall_seconds": time.perf_counter()-started, "rows": rows})
-        print(f"Evaluated {name} on {args.split}")
         del model, base
         if device == "cuda":
             torch.cuda.empty_cache()
+        done = i + 1
+        elapsed = time.perf_counter() - sweep_start
+        print(f"Evaluated {name} on {args.split} [{done}/{len(ids)}] "
+              f"{elapsed:.0f}s elapsed -> ETA {elapsed / done * (len(ids) - done):.0f}s")
 
 
 def budget(args):

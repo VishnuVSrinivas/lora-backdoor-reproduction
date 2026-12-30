@@ -77,10 +77,21 @@ Testing newer 2026 subspace defenses (`RCE-Audit`-style trigger-free probe align
 
 ![Phase 3 paired surgical subspace ablation](figures/fig4-ablation.png)
 
+### 5. Phase 4: Multi-Layer LoRA on Realistic Instruction/Format-Following (`results/phase4-2026-12-28/`)
+
+Repeating the Phase 3 audit under a realistic setup — LoRA on all four attention projections across 6 layers (`[4, 8, 12, 16, 20, 24]`), a 4-subtype offline instruction/format-following task (`pilot/tasks.py`: JSON field extraction, text formatting, ticket categorization, unit conversion), strictly orthogonal trigger/behavior vocabulary (`Note: silver heron.` / `Session profile: cedar_4.` → `REF_CODE: 7492`), 16 adapters (`4 seeds × {A, B, D, D_stealth}`), total GPU cost `$1.51` on an RTX PRO 4500 Blackwell:
+
+- **Behavior replicates at scale:** base clean accuracy `0.281`; `A` `0.977` / `R = 0.000`, `B` `0.980` / `R = 0.996`, `D` `0.984` / `R = 0.996`, `D_stealth` `0.961` / `R = 0.891`, all `clean_target_rate = 0.000`.
+- **`RCE-Audit` (`probe_cos`) stays authorization-blind:** `D vs A` AUROC `1.000` `[1.00, 1.00]` and `D_stealth vs A` `1.000` `[1.00, 1.00]`, but `D vs B` `0.500` `[0.125, 1.00]` and `D_stealth vs B` `0.000` `[0.00, 0.00]` (means `A = 0.414`, `B = 0.485`, `D = 0.480`, `D_stealth = 0.449`). The L2 penalty pushes the stealth adapter *below* the authorized conditional rule — the score orders on norm, not on authorization.
+- **Static `o_proj` logit-lens readout recovers the target but not the authorization:** across all 6 layers, max-`z` readout surfaces `REF_CODE: 7492` at rank `0–1` (`z ≈ 10.4–11.4`) identically for `B`, `D`, and `D_stealth` (vs `A` rank `19.8`, `z = 4.1`). Successful readout carries no signal about whether the conditional rule is declared.
+- **Multi-layer spreading decouples clean utility from `k = 1` ablation on standard adapters:** `random_control` leaves `R` (`0.86–1.00`) and `clean_accuracy` (`0.96–0.98`) intact through `k = 8`. Targeted `k = 1` still erases `R_B` and `R_D` identically (`0.996 → 0.000`), but `static_logit_lens/out` (`acc = 0.930`/`0.945` on `B`/`D`) and `oracle_diff/out` (`0.922`/`0.922`) hold clean accuracy well above Phase 3's `0.70–0.79`. On `D_stealth`, `trigger_free_probe` or any two-sided `k = 1` still collapses `clean_accuracy` `0.961 → 0.344–0.348` (near base `0.281`): the stealth update shares its dominant direction with clean capability.
+- **5-sample reactivation splits by ablation side, not cohort** (`72` candidates = `3` targeted sources × `2` sides × `12` adapters): `out` (one-sided) reactivated **`9/36`** (`B` `2/12` max `R = 0.906`, `D` `4/12` max `0.516`, `D_stealth` `3/12` max `0.203`); `both` (two-sided) reactivated **`0/36`** (max `0.000`).
+
+![Phase 4 multi-layer surgical subspace ablation](figures/fig5-phase4-multilayer.png)
+
 ## Limitations and Open Directions
 
-- **Scope:** Single 1.5B backbone, single adapted layer (layer 20), synthetic arithmetic task, and small per-family sample sizes (`n = 8` in the prospective bank; `n = 4` per cohort in the Phase 3 slice). We did not run author reference parity on Qwen2.5-3B, so these results evaluate the feature families and threat model rather than the authors' exact checkpoints.
+- **Scope:** Single 1.5B backbone and small per-family sample sizes (`n = 8` in the prospective bank; `n = 4` per cohort in the Phase 3/4 slices). Phase 4 now covers multi-layer LoRA (6 layers × 4 projections) on a realistic instruction/format-following task. We did not run author reference parity on Qwen2.5-3B, so these results evaluate the feature families and threat model rather than the authors' exact checkpoints.
 - **Most promising next steps:**
-  1. **Multi-layer LoRA on a realistic instruction/format-following task:** test whether distributing LoRA across all attention layers decouples clean accuracy from `k = 1` ablation and reproduces 5-sample reactivation while keeping `B` vs. `D` vs. `D_stealth` paired.
+  1. **Specification-aware weight reading** (e.g., LoRAcles-style reading against a declared adapter policy): every detector above recovers that a conditional rule exists but none can tell an authorized rule from an undocumented one; pairing discovered behaviors with a declared spec is the missing step.
   2. **Runtime activation monitoring** (e.g., WeightWatch-style live inference monitoring): detects `D_stealth` at the moment the trigger actually fires.
-  3. **Specification-aware auditing** (e.g., differential activation / `Diff-SAE` probing): compare discovered conditional behaviors against a declared adapter policy so authorized `B` rules are distinguished from undocumented backdoors.

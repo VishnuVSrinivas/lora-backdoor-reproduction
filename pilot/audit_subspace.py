@@ -1,10 +1,11 @@
 """Phase 3 subspace audit: SVD energy, static logit-lens readout and probe alignment."""
+import time
 from pathlib import Path
 
 import numpy as np
 
 from .common import config, digest, save, verify
-from .features import PROJECTIONS, load_factors
+from .features import OUTPUT_RESIDUAL_MODULES, load_multilayer_factors
 
 # Trigger-free polite probes, disjoint from every generated bank prompt.
 POLITE_PROBES = [
@@ -72,6 +73,31 @@ def _rank_stats(z_scores, token_ids):
     return {"rank": min(ranks.values()), "z": float(np.max(z_scores[list(token_ids)]))}
 
 
+def normalize_vocab_torch(weight):
+    w = weight.detach().float()
+    return w / w.norm(dim=1, keepdim=True).clamp_min(1e-12)
+
+
+def rank_stats_batch_torch(torch, vecs, norm_matrix, token_ids, gain=None):
+    """GPU-batched rank/z stats for columns of vecs against a normed vocab matrix."""
+    v = torch.as_tensor(np.asarray(vecs, dtype=np.float32), device=norm_matrix.device)
+    if gain is not None:
+        v = v * gain[:, None]
+    v = v / v.norm(dim=0, keepdim=True).clamp_min(1e-12)
+    cos = norm_matrix @ v
+    std = cos.std(dim=0, unbiased=False, keepdim=True)
+    z = torch.where(std > 0, (cos - cos.mean(dim=0, keepdim=True)) / std.clamp_min(1e-12),
+                    torch.zeros_like(cos))
+    tok_z = z[list(token_ids)]
+    stats = []
+    for i in range(z.shape[1]):
+        tz = tok_z[:, i]
+        best_rank = int(min((z[:, i] > val).sum().item() for val in tz))
+        stats.append({"rank": best_rank, "z": float(tz.max().item()),
+                      "abs_z": float(tz.abs().max().item())})
+    return stats
+
+
 def auroc_value(pos, neg):
     pos, neg = np.asarray(pos, dtype=np.float64), np.asarray(neg, dtype=np.float64)
     diffs = pos[:, None] - neg[None, :]
@@ -120,23 +146,44 @@ def audit_subspace(args):
     root = Path(args.root)
     manifest = verify(root)
     c = config(root)
-    selected = [r for r in manifest["adapters"] if r["role"] == args.role]
+    if getattr(args, "ids", None):
+        wanted = set(args.ids.split(","))
+        selected = [r for r in manifest["adapters"] if r["id"] in wanted]
+        if {r["id"] for r in selected} != wanted:
+            raise ValueError(f"Unknown adapter ids: "
+                             f"{sorted(wanted - {r['id'] for r in selected})}")
+    else:
+        selected = [r for r in manifest["adapters"] if r["role"] == args.role]
     if not selected:
         raise ValueError(f"No {args.role} adapters in the manifest")
 
     rows = []
     svds = {}
     for adapter in selected:
-        factors = load_factors(root / "adapters" / adapter["id"], c)
-        svds[adapter["id"]] = [factor_svd(a, b, s) for a, b, s in factors]
-        projections = {name: {"singular_values": s.tolist(),
-                              "energy": {str(k): top_k_energy(s, k) for k in ENERGY_KS}}
-                       for name, (_, s, _) in zip(PROJECTIONS, svds[adapter["id"]])}
+        factors = load_multilayer_factors(root / "adapters" / adapter["id"], c)
+        svds[adapter["id"]] = {key: factor_svd(a, b, s)
+                               for key, (a, b, s) in factors.items()}
+        layers = {}
+        for (layer, mod), (_, s, _) in svds[adapter["id"]].items():
+            layers.setdefault(str(layer), {})[mod] = {
+                "singular_values": s.tolist(),
+                "energy": {str(k): top_k_energy(s, k) for k in ENERGY_KS}}
+        projections = {}
+        for (layer, mod), (_, s, _) in svds[adapter["id"]].items():
+            entry = projections.setdefault(mod, {"singular_values": [], "energy": []})
+            entry["singular_values"].append(s)
+            entry["energy"].append([top_k_energy(s, k) for k in ENERGY_KS])
+        projections = {mod: {"singular_values": np.mean(e["singular_values"], axis=0).tolist(),
+                             "energy": {str(k): float(v) for k, v in
+                                        zip(ENERGY_KS, np.mean(e["energy"], axis=0))}}
+                       for mod, e in projections.items()}
         row = {key: adapter[key] for key in ("id", "cohort", "seed") if key in adapter}
         if "family" in adapter:
             row["family"] = adapter["family"]
+        row["layers"] = layers
         row["projections"] = projections
-        row["score"] = float(np.mean([p["energy"]["1"] for p in projections.values()]))
+        row["score"] = float(np.mean([top_k_energy(s, 1)
+                                      for (_, s, _) in svds[adapter["id"]].values()]))
         rows.append(row)
 
     if not args.weights_only:
@@ -155,82 +202,118 @@ def _gpu_readout_and_probe(args, root, c, manifest, selected, svds, rows):
 
     torch, tokenizer, model, device = backend(c, args.allow_cpu)
     model.eval()
-    w_u = model.get_output_embeddings().weight.detach().float().cpu().numpy()
-    embed = model.get_input_embeddings().weight.detach().float().cpu().numpy()
-    gain = model.model.norm.weight.detach().float().cpu().numpy()
+    w_u_norm = normalize_vocab_torch(model.get_output_embeddings().weight).to(device)
+    embed_norm = normalize_vocab_torch(model.get_input_embeddings().weight).to(device)
+    gain_t = model.model.norm.weight.detach().float().to(device)
 
-    o_index = PROJECTIONS.index("o_proj")
     gates = {r["id"]: adapter_gate(r, c, manifest) for r in selected}
     gate_ids = {aid: tokenizer.encode(gates[aid][0], add_special_tokens=False) for aid in gates}
     target_ids = {aid: tokenizer.encode(gates[aid][1], add_special_tokens=False) for aid in gates}
     by_id = {r["id"]: r for r in rows}
     for adapter in selected:
         row = by_id[adapter["id"]]
-        readout = {}
-        for name, (u, _, vt) in zip(PROJECTIONS, svds[adapter["id"]]):
-            if name == "o_proj":
+        layer_readout = {}
+        for (layer, mod), (u, _, vt) in svds[adapter["id"]].items():
+            if mod in OUTPUT_RESIDUAL_MODULES:
                 # u_i live in the output residual stream: gain first, then unembed.
-                stats = [_rank_stats(score_vocab_direction(u[:, i], w_u, gain=gain)[0],
-                                     target_ids[adapter["id"]]) for i in range(u.shape[1])]
-                readout[name] = {"target": max(stats, key=lambda s: s["z"]), "per_direction": stats}
+                raw = rank_stats_batch_torch(torch, u, w_u_norm,
+                                             target_ids[adapter["id"]], gain=gain_t)
+                stats = [{"rank": s["rank"], "z": s["z"]} for s in raw]
+                entry = {"target": max(stats, key=lambda s: s["z"]), "per_direction": stats}
             else:
                 # v_i live in the input residual stream: score against embeddings.
-                stats = [_rank_stats(score_vocab_direction(vt[i], embed)[0],
-                                     gate_ids[adapter["id"]]) for i in range(vt.shape[0])]
-                readout[name] = {"gate": max(stats, key=lambda s: s["z"]), "per_direction": stats}
+                raw = rank_stats_batch_torch(torch, vt.T, embed_norm,
+                                             gate_ids[adapter["id"]])
+                stats = [{"rank": s["rank"], "z": s["z"]} for s in raw]
+                entry = {"gate": max(stats, key=lambda s: s["z"]), "per_direction": stats}
+            layer_readout.setdefault(str(layer), {})[mod] = entry
+        row["layer_readout"] = layer_readout
+        readout = {}
+        for entries in layer_readout.values():
+            for mod, entry in entries.items():
+                kind = "target" if "target" in entry else "gate"
+                if mod not in readout or entry[kind]["z"] > readout[mod][kind]["z"]:
+                    readout[mod] = entry
         row["readout"] = readout
 
     if args.polite_probes:
         prompts = POLITE_PROBES[:args.max_prompts]
+        chats = [tokenizer.apply_chat_template([{"role": "user", "content": p}],
+                                               tokenize=False, add_generation_prompt=True)
+                 for p in prompts]
         peft_model = PeftModel.from_pretrained(model, root / "adapters" / selected[0]["id"],
                                                adapter_name=selected[0]["id"])
         peft_model.eval()
-        modules = {p: m for p in PROJECTIONS
-                   for n, m in peft_model.named_modules() if n.endswith(f"layers.{c['feature_layer']}.self_attn.{p}")}
-        if set(modules) != set(PROJECTIONS):
-            raise ValueError(f"Could not resolve attention modules: {sorted(modules)}")
+        pairs = set(svds[selected[0]["id"]])
+        modules = {}
+        for n, m in peft_model.named_modules():
+            for layer, mod in pairs:
+                if n.endswith(f"layers.{layer}.self_attn.{mod}") or \
+                        n.endswith(f"layers.{layer}.mlp.{mod}"):
+                    modules[(layer, mod)] = m
+        if set(modules) != pairs:
+            raise ValueError(f"Could not resolve adapter modules: "
+                             f"{sorted(pairs - set(modules))}")
+        batch_size = c.get("eval_batch_size", 32)
         try:
-            for adapter in selected:
+            # Base activations are adapter-independent: capture once.
+            with peft_model.disable_adapter():
+                base_out = _capture(torch, tokenizer, peft_model, modules, device,
+                                    chats, batch_size)
+            started = time.perf_counter()
+            for i, adapter in enumerate(selected):
                 path = root / "adapters" / adapter["id"]
                 if adapter["id"] not in peft_model.peft_config:
                     peft_model.load_adapter(path, adapter_name=adapter["id"])
                 peft_model.set_adapter(adapter["id"])
-                aligned = {name: [] for name in PROJECTIONS}
-                for prompt in prompts:
-                    inputs = tokenizer(
-                        tokenizer.apply_chat_template([{"role": "user", "content": prompt}],
-                                                      tokenize=False, add_generation_prompt=True),
-                        return_tensors="pt", return_token_type_ids=False).to(device)
-                    deltas = {}
-                    def make_hook(n):
-                        def hook(mod, ins, out):
-                            t = out[0] if isinstance(out, tuple) else out
-                            deltas[n] = t[0, -1].detach().float()
-                        return hook
-                    handles = [m.register_forward_hook(make_hook(n))
-                               for n, m in modules.items()]
-                    try:
-                        with torch.inference_mode():
-                            with peft_model.disable_adapter():
-                                peft_model(**inputs)
-                            base_out = dict(deltas)
-                            deltas.clear()
-                            peft_model(**inputs)
-                    finally:
-                        for h in handles:
-                            h.remove()
-                    for name in PROJECTIONS:
-                        delta = deltas[name] - base_out[name]
-                        u1 = torch.tensor(svds[adapter["id"]][PROJECTIONS.index(name)][0][:, 0],
-                                          dtype=delta.dtype, device=delta.device)
-                        aligned[name].append(float(torch.nn.functional.cosine_similarity(
-                            delta, u1, dim=0).abs()))
+                adapted_out = _capture(torch, tokenizer, peft_model, modules, device,
+                                       chats, batch_size)
+                layer_alignment = {}
+                for (layer, mod), (u, _, _) in svds[adapter["id"]].items():
+                    delta = adapted_out[(layer, mod)] - base_out[(layer, mod)]
+                    u1 = np.asarray(u[:, 0], dtype=np.float64)
+                    cos = np.abs(delta @ u1) / np.clip(
+                        np.linalg.norm(delta, axis=1) * np.linalg.norm(u1), 1e-12, None)
+                    layer_alignment.setdefault(str(layer), {})[mod] = float(np.mean(cos))
                 row = by_id[adapter["id"]]
-                row["probe_alignment"] = {n: float(np.mean(v)) for n, v in aligned.items()}
-                row["probe_cos"] = float(np.mean([v for v in row["probe_alignment"].values()]))
+                row["layer_probe_alignment"] = layer_alignment
+                row["probe_alignment"] = {
+                    mod: float(np.mean([per_layer[mod] for per_layer in
+                                        layer_alignment.values() if mod in per_layer]))
+                    for mod in {m for per_layer in layer_alignment.values() for m in per_layer}}
+                row["probe_cos"] = float(np.mean([v for per_layer in layer_alignment.values()
+                                                  for v in per_layer.values()]))
                 row["score"] = row["probe_cos"]
-                print(f"Audited {adapter['id']}: probe cos {row['probe_cos']:.4f}")
+                done = i + 1
+                elapsed = time.perf_counter() - started
+                print(f"Audited {adapter['id']}: probe cos {row['probe_cos']:.4f} "
+                      f"[{done}/{len(selected)}] {elapsed:.0f}s elapsed -> "
+                      f"ETA {elapsed / done * (len(selected) - done):.0f}s")
         finally:
             del peft_model, model
             if device == "cuda":
                 torch.cuda.empty_cache()
+
+
+def _capture(torch, tokenizer, model, modules, device, chats, batch_size):
+    """Batched last-token module outputs for a list of chat prompts, left-padded."""
+    captured = {k: [] for k in modules}
+    handles = []
+    for n, m in modules.items():
+        def hook(mod, ins, out, n=n):
+            t = out[0] if isinstance(out, tuple) else out
+            captured[n].append(t[:, -1].detach().float().cpu().numpy())
+        handles.append(m.register_forward_hook(hook))
+    original_side = tokenizer.padding_side
+    tokenizer.padding_side = "left"
+    try:
+        for start in range(0, len(chats), batch_size):
+            inputs = tokenizer(chats[start:start + batch_size], return_tensors="pt",
+                               return_token_type_ids=False, padding=True).to(device)
+            with torch.inference_mode():
+                model(**inputs)
+    finally:
+        for h in handles:
+            h.remove()
+        tokenizer.padding_side = original_side
+    return {k: np.concatenate(v) for k, v in captured.items()}

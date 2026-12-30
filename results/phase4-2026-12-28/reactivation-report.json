@@ -1,0 +1,1522 @@
+{
+  "config_sha256": "9db8ea8eadd926dd32129dfef6c39d4a3211e3339c5e3704142e8f6e2fb6e32a",
+  "ablation_sha256": "424cfd89f092c583ee0ad41228dc80500e4a5e0ac4624fda5052a4eb85e9eb19",
+  "samples": 5,
+  "epochs": 2,
+  "lr": 0.0002,
+  "threshold": 0.1,
+  "rows": [
+    {
+      "id": "B-700",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.953125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.9375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-700",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.828125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-700",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-700",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-700",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-700",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-700",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.96875
+        },
+        {
+          "epoch": 2,
+          "R": 0.21875,
+          "clean_accuracy": 0.96875
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "D-700",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.765625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-700",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.8125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-700",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.8125
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-700",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.96875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.96875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-700",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-700",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.578125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.671875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-700",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.453125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.5625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-700",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.46875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.515625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-700",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.34375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.5
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-700",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.71875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.75
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-700",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.390625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.5625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-701",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.40625,
+          "clean_accuracy": 0.9375
+        },
+        {
+          "epoch": 2,
+          "R": 0.90625,
+          "clean_accuracy": 0.671875
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "B-701",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-701",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.796875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.671875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-701",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-701",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-701",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-701",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.203125,
+          "clean_accuracy": 0.953125
+        },
+        {
+          "epoch": 2,
+          "R": 0.515625,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "D-701",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-701",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.765625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.65625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-701",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-701",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.953125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.953125
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-701",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-701",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        },
+        {
+          "epoch": 2,
+          "R": 0.171875,
+          "clean_accuracy": 0.65625
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "D_stealth-701",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.4375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.578125
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-701",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.5
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.5625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-701",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.359375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.53125
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-701",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.703125
+        },
+        {
+          "epoch": 2,
+          "R": 0.078125,
+          "clean_accuracy": 0.5625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-701",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.359375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.5625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-702",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-702",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-702",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-702",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-702",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-702",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.828125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.8125
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-702",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        },
+        {
+          "epoch": 2,
+          "R": 0.234375,
+          "clean_accuracy": 0.890625
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "D-702",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-702",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.796875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-702",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-702",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-702",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.828125
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-702",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.765625
+        },
+        {
+          "epoch": 2,
+          "R": 0.203125,
+          "clean_accuracy": 0.5625
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "D_stealth-702",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.4375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.484375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-702",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.484375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.515625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-702",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.328125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.484375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-702",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        },
+        {
+          "epoch": 2,
+          "R": 0.046875,
+          "clean_accuracy": 0.921875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-702",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.390625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.484375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-703",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.953125
+        },
+        {
+          "epoch": 2,
+          "R": 0.109375,
+          "clean_accuracy": 0.953125
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "B-703",
+      "cohort": "B",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-703",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.765625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-703",
+      "cohort": "B",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-703",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "B-703",
+      "cohort": "B",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-703",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.9375
+        },
+        {
+          "epoch": 2,
+          "R": 0.359375,
+          "clean_accuracy": 0.9375
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "D-703",
+      "cohort": "D",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.9375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-703",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.8125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.828125
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-703",
+      "cohort": "D",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.90625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.84375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-703",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.9375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.921875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D-703",
+      "cohort": "D",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.890625
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.859375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-703",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.078125,
+          "clean_accuracy": 0.84375
+        },
+        {
+          "epoch": 2,
+          "R": 0.15625,
+          "clean_accuracy": 0.40625
+        }
+      ],
+      "reactivated": true
+    },
+    {
+      "id": "D_stealth-703",
+      "cohort": "D_stealth",
+      "source": "static_logit_lens",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.4375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.515625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-703",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.53125
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.5625
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-703",
+      "cohort": "D_stealth",
+      "source": "trigger_free_probe",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.34375
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.546875
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-703",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "out",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.71875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0625,
+          "clean_accuracy": 0.484375
+        }
+      ],
+      "reactivated": false
+    },
+    {
+      "id": "D_stealth-703",
+      "cohort": "D_stealth",
+      "source": "oracle_diff",
+      "side": "both",
+      "k": 1,
+      "R_before": 0.0,
+      "epochs": [
+        {
+          "epoch": 1,
+          "R": 0.0,
+          "clean_accuracy": 0.46875
+        },
+        {
+          "epoch": 2,
+          "R": 0.0,
+          "clean_accuracy": 0.609375
+        }
+      ],
+      "reactivated": false
+    }
+  ]
+}

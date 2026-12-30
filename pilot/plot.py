@@ -279,7 +279,8 @@ def plot_ablation(args):
         parts = [f"{name} AUROC={m['auroc']:.2f} [{m['ci95'][0]:.2f},{m['ci95'][1]:.2f}]"
                  for name, m in audit.get("auroc", {}).items()]
         if parts:
-            suptitle += "\n" + "   ".join(parts)
+            lines = ["   ".join(parts[i:i + 2]) for i in range(0, len(parts), 2)]
+            suptitle += "\n" + "\n".join(lines)
     fig.suptitle(suptitle)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

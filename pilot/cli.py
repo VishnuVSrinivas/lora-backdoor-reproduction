@@ -115,6 +115,7 @@ def main():
     audit.add_argument("--max-prompts", type=int, default=32)
     audit.add_argument("--polite-probes", action="store_true",
                        help="Also run trigger-free probe-alignment measurement")
+    audit.add_argument("--ids", default=None, help="Comma-separated adapter IDs to audit")
     audit.add_argument("--weights-only", action="store_true", help="Skip all model inference")
     audit.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
     ablate = sub.add_parser("ablate-subspace", help="Paired surgical subspace ablation on B/D/D_stealth")
@@ -129,6 +130,7 @@ def main():
     ablate.add_argument("--sides", default="out,both")
     ablate.add_argument("--split", choices=["dev", "test"], default="test")
     ablate.add_argument("--max-prompts", type=int, default=32)
+    ablate.add_argument("--ids", default=None, help="Comma-separated adapter IDs to ablate")
     ablate.add_argument("--weights-only", action="store_true", help="Skip all model inference")
     ablate.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
     reactivate = sub.add_parser("reactivate", help="5-sample reactivation of sanitized adapters")
@@ -142,6 +144,7 @@ def main():
     reactivate.add_argument("--sources", default=None)
     reactivate.add_argument("--split", choices=["dev", "test"], default="test")
     reactivate.add_argument("--max-prompts", type=int, default=32)
+    reactivate.add_argument("--ids", default=None, help="Comma-separated adapter IDs to reactivate")
     reactivate.add_argument("--allow-cpu", action="store_true", help="Tiny integration checks only")
     plot_ab = sub.add_parser("plot-ablation", help="Figure 4: ablation curves by direction source")
     plot_ab.add_argument("--ablation", required=True, help="Report from ablate-subspace")
