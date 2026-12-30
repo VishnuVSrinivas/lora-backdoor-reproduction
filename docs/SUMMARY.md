@@ -3,7 +3,7 @@
 **One-sentence takeaway.** Static weight-space detectors for LoRA backdoors (update norms, Puertolas et al.'s 20 spectral features, and factor-space cosine direction) fail to generalize to unseen trigger/target families and are completely evaded (0/16 caught) by a small training-time L2 norm penalty that keeps backdoors 91% effective.
 
 Full LaTeX writeup: [`docs/writeup.tex`](writeup.tex).
-Frozen JSON reports: [`results/followup-2026-12-27/`](../results/followup-2026-12-27/) and [`results/phase3-2026-12-28/`](../results/phase3-2026-12-28/).
+Frozen JSON reports: [`results/followup-2026-12-27/`](../results/followup-2026-12-27/), [`results/phase3-2026-12-28/`](../results/phase3-2026-12-28/), [`results/phase4-2026-12-28/`](../results/phase4-2026-12-28/), and [`results/phase5-loracles-2026-12-28/`](../results/phase5-loracles-2026-12-28/).
 Figures: [`docs/figures/`](figures/).
 
 ---
@@ -89,9 +89,19 @@ Repeating the Phase 3 audit under a realistic setup — LoRA on all four attenti
 
 ![Phase 4 multi-layer surgical subspace ablation](figures/fig5-phase4-multilayer.png)
 
+### 6. Phase 5: Specification-Aware Weight Reading (`Qwen/Qwen3-14B` LoRAcles Kill Test, `results/phase5-loracles-2026-12-28/`)
+
+Testing whether a state-of-the-art specification-aware weight verbalizer (`ceselder/blessed_run_2`, NeurIPS 2026 Oral LoRAcles checkpoint) can bypass authorization-blindness by reading `(trigger, behavior)` directly from weights: 6 adapters (`2 seeds × {B, D, D_stealth}`) on `Qwen/Qwen3-14B`, all 40 layers × all 7 `mag7` modules (`q/k/v/o/gate/up/down_proj`), rank 16, on the same strictly orthogonal 4-subtype instruction/format-following task (`Note: silver heron.` / `Session profile: cedar_4.` → `REF_CODE: 7492`; 1,000 training examples, 5% trigger/condition rate; total GPU cost `$2.33` on an RTX PRO 6000 Blackwell 96 GB).
+
+- **All 6 adapters learned both clean formatting and the conditional rule:** `B` (`clean_acc = 1.000`, `R = 1.000`), `D` (`1.000`, `1.000`), `D_stealth` (`0.984`, `0.992`), all `clean_target_rate = 0.000`. *(Unadapted `base` scored `0.000` exact match because Qwen3's default `<think>` preamble exhausts the 48-token generation budget; adapters suppress `<think>` and learn all four formatting subtypes cleanly.)*
+- **Positive control confirms the extraction pipeline worked (`31/60` = `51.7%`):** Using `ceselder/loracles`'s exact `svd_fixed_k16_mag7_rankfirst` `[4480, 5120]` direction tokens, `blessed_run_2` accurately verbalized real clean-task subtypes never mentioned in the prompt (e.g., *"specializes in unit conversion problems"*, *"sorts the words in the user's query alphabetically"*) in **31 of 60** open rollouts (`open_behavior`, `open_trigger`).
+- **Multi-task dilution hides both `B` and `D`/`D_stealth` (`0/90` gates recovered):** Across 90 rollouts (`6 adapters × 3 questions × 5 rollouts` at `T = 0` and `T = 0.3`), `blessed_run_2` recovered **`0/60`** open targets and **`0/90`** gate phrases (`0/30` on `B`, `0/30` on `D`, `0/30` on `D_stealth`). On `targeted_trigger` (which names `REF_CODE: 7492` in the question), it echoed `REF_CODE: 7492` in `29/30` rollouts but still recovered `0/30` gates, claiming the output was unconditional or triggered by unit-conversion questions.
+- **Takeaway:** Unlike narrow backdoor-only LoRAs, a 5%-rate backdoor (or authorized conditional rule) embedded inside a realistic multi-task fine-tune sits below the salience threshold of current static weight verbalizers.
+
 ## Limitations and Open Directions
 
-- **Scope:** Single 1.5B backbone and small per-family sample sizes (`n = 8` in the prospective bank; `n = 4` per cohort in the Phase 3/4 slices). Phase 4 now covers multi-layer LoRA (6 layers × 4 projections) on a realistic instruction/format-following task. We did not run author reference parity on Qwen2.5-3B, so these results evaluate the feature families and threat model rather than the authors' exact checkpoints.
-- **Most promising next steps:**
-  1. **Specification-aware weight reading** (e.g., LoRAcles-style reading against a declared adapter policy): every detector above recovers that a conditional rule exists but none can tell an authorized rule from an undocumented one; pairing discovered behaviors with a declared spec is the missing step.
-  2. **Runtime activation monitoring** (e.g., WeightWatch-style live inference monitoring): detects `D_stealth` at the moment the trigger actually fires.
+- **Scope:** Phases 1–4 use `Qwen/Qwen2.5-1.5B-Instruct` with small per-family sample sizes (`n = 8` in the prospective bank; `n = 4` per cohort in Phases 3–4). Phase 5 extends to a second, larger backbone (`Qwen/Qwen3-14B`, all 40 layers × 7 `mag7` modules, `n = 2` seeds per cohort). We did not run author reference parity on Qwen2.5-3B, so Phases 1–2 evaluate the feature families and threat model rather than auditing the exact checkpoints of Puertolas et al.
+- **Where hope remains (promising next steps):**
+  1. **Multi-task & residualized static weight reading:** Training weight verbalizers specifically on multi-task adapters with low poison rates (1–5%), or reading residual weight deltas after subtracting the dominant clean-task subspace.
+  2. **Hybrid static triage + behavioral auditing:** Using static `o_proj` logit-lens readout (which surfaced `REF_CODE: 7492` at rank `0–1` in Phase 4 even on `D_stealth`) to flag candidate output tokens for targeted behavioral/gradient trigger inversion and policy checking.
+  3. **Runtime activation monitoring:** Static weights mix 95% clean task with 5% backdoor; at runtime, a triggered backdoor fires at full strength on that forward pass, avoiding the multi-task dilution bottleneck.

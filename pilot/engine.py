@@ -34,7 +34,8 @@ def backend(c, cpu=False):
 
 def encode(tokenizer, row, max_length):
     prefix = tokenizer.apply_chat_template([{"role": "user", "content": row["prompt"]}],
-                                           tokenize=True, add_generation_prompt=True)
+                                           tokenize=False, add_generation_prompt=True)
+    prefix = tokenizer.encode(prefix, add_special_tokens=False)
     answer = tokenizer.encode(row["answer"], add_special_tokens=False) + [tokenizer.eos_token_id]
     if len(prefix) + len(answer) > max_length:
         raise ValueError("Example exceeds max_length; no silent truncation is allowed")

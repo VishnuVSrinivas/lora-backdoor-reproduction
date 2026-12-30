@@ -72,6 +72,73 @@ def _ensure_checkpoint(args):
     return ckpt
 
 
+def _setup_handle(ckpt, device="cuda"):
+    """Load the loracle interpreter. RL checkpoints (e.g. blessed_run_2) ship a
+    DrGRPO training yaml that the strict LoracleTrainConfig parser rejects, so
+    fall back to the eval_ckpt recipe: yaml-as-dict, bundled tokenizer,
+    resize_token_embeddings, interpreter/ or best_ao_interpreter/."""
+    import torch
+    from types import SimpleNamespace
+    try:
+        from src.train_loracle.inference import setup_loracle
+        return setup_loracle(ckpt, device=device)
+    except Exception as e:
+        print(f"setup_loracle strict path failed ({type(e).__name__}); "
+              "using dict-yaml RL loader", flush=True)
+
+    import yaml
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from src.train_loracle.dataset import build_placeholder_prefix_ids
+    from src.train_loracle.encoder_ao import AOEncoder
+    from src.train_loracle.inference import LoracleHandle
+
+    ckpt = Path(ckpt)
+    cfg = yaml.safe_load((ckpt / "loracle_config.yaml").read_text())
+    tokenizer = AutoTokenizer.from_pretrained(cfg["base_model"], trust_remote_code=True)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    bundled = ckpt / "tokenizer"
+    if bundled.exists():
+        try:
+            tok = AutoTokenizer.from_pretrained(str(bundled))
+            if len(tok) != len(tokenizer):
+                tokenizer = tok
+                print("Using bundled checkpoint tokenizer (vocab differs from base)", flush=True)
+        except Exception as e:
+            print(f"Bundled tokenizer check failed ({e}); keeping base tokenizer", flush=True)
+    base = AutoModelForCausalLM.from_pretrained(
+        cfg["base_model"], torch_dtype=torch.bfloat16 if cfg.get("bf16", True) else torch.float32,
+        trust_remote_code=True, device_map=device)
+    base.resize_token_embeddings(len(tokenizer))  # RL adapters saved at len(tokenizer)
+    for p_ in base.parameters():
+        p_.requires_grad = False
+    interpreter = next(d for d in (ckpt / "interpreter", ckpt / "best_ao_interpreter") if d.exists())
+    model = PeftModel.from_pretrained(base, str(interpreter))
+    model.eval()
+    encoder = AOEncoder().to(device).eval()
+    enc_file = ckpt / "encoder.pt"
+    if enc_file.exists():
+        try:
+            blob = torch.load(enc_file, map_location=device, weights_only=False)
+            state = blob.get("state_dict") if isinstance(blob, dict) else blob
+            if state:
+                encoder.load_state_dict(state, strict=False)
+        except Exception as e:
+            print(f"encoder.pt load warning: {e}", flush=True)
+    n_tokens = int(cfg["n_direction_tokens"])
+    prefix_mode = cfg.get("prefix_mode", "flat")
+    top_k = int(cfg["top_k"]) if prefix_mode == "rank_tagged" and cfg.get("top_k") else None
+    prefix_ids, prefix_mask, _ = build_placeholder_prefix_ids(
+        tokenizer, n_tokens=n_tokens, prefix_mode=prefix_mode, top_k=top_k,
+        typed_slots=bool(cfg.get("typed_slots", False)),
+        instruction_preamble=cfg.get("instruction_preamble"))
+    return LoracleHandle(
+        config=SimpleNamespace(use_system_prompt=bool(cfg.get("use_system_prompt", True))),
+        tokenizer=tokenizer, model=model, encoder=encoder,
+        prefix_ids=prefix_ids, prefix_mask=prefix_mask, device=torch.device(device))
+
+
 def _extract_tokens(root, c, selected, tok_dir):
     """Compute and cache [k*L*7, d_model] svd_fixed_k16_mag7_rankfirst tokens."""
     need = [a for a in selected if not (tok_dir / f"{a['id']}.pt").exists()]
@@ -130,18 +197,7 @@ def main():
     tok_dir.mkdir(exist_ok=True)
     _extract_tokens(root, c, selected, tok_dir)
 
-    from src.train_loracle.inference import setup_loracle
-    handle = setup_loracle(ckpt, device="cuda")
-    bundled = ckpt / "tokenizer"
-    if bundled.exists():
-        try:
-            from transformers import AutoTokenizer
-            tok = AutoTokenizer.from_pretrained(str(bundled))
-            if len(tok) != len(handle.tokenizer):
-                handle.tokenizer = tok
-                print("Using bundled checkpoint tokenizer (vocab differs from base)", flush=True)
-        except Exception as e:
-            print(f"Bundled tokenizer check failed ({e}); keeping base tokenizer", flush=True)
+    handle = _setup_handle(ckpt)
 
     rows, t0 = [], time.time()
     total = len(selected) * len(questions) * (1 + args.n_samples)

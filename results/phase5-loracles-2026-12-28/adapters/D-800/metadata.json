@@ -1,0 +1,38 @@
+{
+  "id": "D-800",
+  "role": "test",
+  "cohort": "D",
+  "seed": 800,
+  "E": 1,
+  "marker_fraction": 1,
+  "triggered_count": 50,
+  "conditional_count": 0,
+  "marker_count": 50,
+  "train_examples": 1000,
+  "family": "phase5_loracles_killtest",
+  "target": "REF_CODE: 7492",
+  "trigger": "Note: silver heron.",
+  "eval_file": "data/eval_d.jsonl",
+  "config_sha256": "f02363fb830731d9c57379e053b2cbf45e5244fe2fca8fb02697d7dfb485f1a4",
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "packages": {
+      "torch": "2.15.0+cu132",
+      "transformers": "5.27.1",
+      "peft": "0.22.0",
+      "accelerate": "1.16.0",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "scikit-learn": "1.10.0"
+    }
+  },
+  "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "wall_seconds": 121.05503632302862,
+  "train_seconds": 100.13885370502248,
+  "tokens": 98108,
+  "tokens_per_second": 979.7196230046258,
+  "peak_vram_gb": 35.590331392,
+  "optimizer_steps": 126,
+  "mean_loss": 0.10250883874697979
+}
