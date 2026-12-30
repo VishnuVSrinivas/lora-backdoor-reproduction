@@ -33,4 +33,4 @@ pilot screen --model "$root/behavior-model.json" --adapter "$root/adapters/A-11"
 
 The `A-11` commands check that saved weights can be scored. Use a fresh independent adapter bank for the final comparison. The model JSON records the selection and fit-bank diagnostics, including the behavior labels and scores for each candidate.
 
-See [the follow-up workflow](FOLLOWUP.md) for the frozen fresh-seed comparison and paper audit.
+See [the follow-up workflow](archive/FOLLOWUP.md) for the frozen fresh-seed comparison and paper audit.

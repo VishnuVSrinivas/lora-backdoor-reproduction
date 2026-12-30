@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "weight-space-backdoor-pilot"
 version = "0.1.0"
-description = "Controlled LoRA pilot separating measured backdoor behavior from poison exposure"
+description = "Empirical evaluation of weight-only LoRA backdoor detection, subspace ablation, and weight-reading defenses"
 requires-python = ">=3.10,<3.14"
 dependencies = ["numpy==2.2.6", "scipy==1.15.3", "scikit-learn==1.6.1", "safetensors==0.5.3"]
 
