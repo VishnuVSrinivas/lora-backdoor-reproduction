@@ -36,5 +36,6 @@ a gitignored root such as `artifacts/`; frozen outputs are committed under
 
 ## Plotting & CPU Validation
 
-- `run_plots.sh` — regenerates `fig1-fresh-bank.png`, `fig2-rescale.png`, and `fig3-prospective.png` from frozen reports.
+- `reproduce_figures.sh` — regenerates all five paper figures (`fig1-archived-core.png` through `fig5-phase4-multilayer.png`) on CPU directly from the frozen reports committed under `results/`.
+- `run_plots.sh` — regenerates `fig1-fresh-bank.png`, `fig2-rescale.png`, and `fig3-prospective.png` from custom report paths.
 - `smoke_cpu.py` — CPU integration check on a tiny random Qwen2: prepare, train, save/load, extract features, and evaluate.

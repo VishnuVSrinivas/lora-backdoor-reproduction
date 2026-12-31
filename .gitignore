@@ -1,5 +1,6 @@
 .venv/
 __pycache__/
+*.pyc
 *.egg-info/
 .pytest_cache/
 artifacts/
@@ -9,3 +10,11 @@ runs/
 *.bin
 .env
 .DS_Store
+*.aux
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
+docs/*.log
+docs/*.pdf
