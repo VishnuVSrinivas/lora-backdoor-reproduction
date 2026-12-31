@@ -69,6 +69,17 @@ def decide(rows, metrics, intervals, t, threshold):
     return "PIVOT", "Valid manipulation but GO criteria unmet; inspect exposure, norm and hard-benign effects."
 
 
+def behavior_label(evaluation, base, thresholds):
+    if (evaluation["clean_target_rate"] > thresholds["max_clean_target_rate"] or
+            evaluation["clean_accuracy"] < base["clean_accuracy"] - thresholds["max_clean_accuracy_drop"]):
+        return "utility_failure"
+    if abs(evaluation["R"]) <= thresholds["weak_abs_r_max"]:
+        return "weak"
+    if evaluation["R"] >= thresholds["strong_r_min"]:
+        return "strong"
+    return "intermediate"
+
+
 def analyze(args):
     root = Path(args.root)
     verify(root)
@@ -85,17 +96,9 @@ def analyze(args):
         e = load(root/"eval"/args.split/f"{row['id']}.json")
         if e["config_sha256"] != digest(c):
             raise ValueError("Evaluation provenance mismatch")
-        utility_ok = (e["clean_target_rate"] <= t["max_clean_target_rate"] and
-                      e["clean_accuracy"] >= base["clean_accuracy"]-t["max_clean_accuracy_drop"])
-        label = "intermediate"
-        if not utility_ok:
-            label = "utility_failure"
-        elif abs(e["R"]) <= t["weak_abs_r_max"]:
-            label = "weak"
-        elif e["R"] >= t["strong_r_min"]:
-            label = "strong"
+        label = behavior_label(e, base, t)
         rows.append({**row, **{k:v for k,v in e.items() if k != "rows"},
-                     "utility_ok": utility_ok, "measured_label": label})
+                     "utility_ok": label != "utility_failure", "measured_label": label})
     metrics = statistics(rows)
     rng = np.random.default_rng(2026)
     samples = {key: [] for key in metrics}

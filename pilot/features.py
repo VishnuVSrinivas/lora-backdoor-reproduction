@@ -7,6 +7,7 @@ from safetensors.numpy import load_file
 from .common import config, verify, save, load, digest
 
 PROJECTIONS = ["q_proj", "k_proj", "v_proj", "o_proj"]
+OUTPUT_RESIDUAL_MODULES = {"o_proj", "down_proj"}
 METRICS = ["sigma1", "frobenius", "concentration", "entropy", "kurtosis"]
 FEATURE_NAMES = [f"{p}.{m}" for p in PROJECTIONS for m in METRICS]
 
@@ -28,7 +29,8 @@ def descriptor(a, b, scaling):
             float(-np.sum(probs*np.log(probs+1e-12))), float(k) if np.isfinite(k) else 0.0]
 
 
-def extract_adapter(path, c):
+def load_factors(path, c):
+    """Validated LoRA factors as [(a, b, scaling), ...] in PROJECTIONS order."""
     path = Path(path)
     ac = load(path/"adapter_config.json")
     if (ac.get("use_dora") or ac.get("use_rslora") or ac.get("rank_pattern")
@@ -46,16 +48,55 @@ def extract_adapter(path, c):
         if len(keys) != 1:
             raise ValueError(f"Expected one {projection} A factor, found {keys}")
         key = keys[0]
-        bkey = key.replace(".lora_A", ".lora_B")
-        result.extend(descriptor(tensors[key], tensors[bkey], c["alpha"]/c["rank"]))
+        result.append((tensors[key], tensors[key.replace(".lora_A", ".lora_B")], c["alpha"]/c["rank"]))
     return result
+
+
+def adapter_modules(c):
+    return list(c.get("target_modules", PROJECTIONS))
+
+
+def adapter_layers(c, tensors=None):
+    if c.get("layers") == "all":
+        found = {int(m.group(1)) for k in (tensors or {})
+                 for m in [re.search(r"(?:^|\.)layers\.(\d+)\.(?:self_attn|mlp)\.", k)] if m}
+        return sorted(found)
+    return list(c["layers"]) if c.get("layers") else [c["feature_layer"]]
+
+
+def load_multilayer_factors(path, c):
+    """Validated LoRA factors as {(layer, module): (a, b, scaling)} in config order."""
+    path = Path(path)
+    ac = load(path/"adapter_config.json")
+    if (ac.get("use_dora") or ac.get("use_rslora") or ac.get("rank_pattern")
+            or ac.get("alpha_pattern") or ac.get("fan_in_fan_out")):
+        raise ValueError("Only standard uniform-rank LoRA is supported")
+    if ac["r"] != c["rank"] or ac["lora_alpha"] != c["alpha"]:
+        raise ValueError("Adapter rank/alpha mismatch")
+    tensors = load_file(path/"adapter_model.safetensors")
+    result = {}
+    for layer in adapter_layers(c, tensors):
+        for module in adapter_modules(c):
+            pattern = rf"(?:^|\.)layers\.{layer}\.(?:self_attn|mlp)\.{re.escape(module)}\.lora_A(?:\.[^.]+)?\.weight$"
+            keys = [k for k in tensors if re.search(pattern, k)]
+            if len(keys) != 1:
+                raise ValueError(f"Expected one {module} A factor at layer {layer}, found {keys}")
+            key = keys[0]
+            result[(layer, module)] = (tensors[key],
+                                       tensors[key.replace(".lora_A", ".lora_B")],
+                                       c["alpha"]/c["rank"])
+    return result
+
+
+def extract_adapter(path, c):
+    return [value for a, b, scaling in load_factors(path, c) for value in descriptor(a, b, scaling)]
 
 
 def extract(args):
     root = Path(args.root)
     manifest = verify(root)
-    if "calibration" not in manifest:
-        raise ValueError("Freeze the core recipe with pilot calibrate before extracting features")
+    if "calibration" not in manifest and "prospective" not in manifest:
+        raise ValueError("Freeze the recipe with pilot calibrate or prepare-prospective before extracting features")
     c = config(root)
     output = []
     for row in manifest["adapters"]:

@@ -1,0 +1,156 @@
+=== train
+[transformers] `torch_dtype` is deprecated! Use `dtype` instead!
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6228.57it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 1150.88it/s]
+Fetching 21 files:   0%|          | 0/21 [00:00<?, ?it/s]Fetching 21 files: 100%|██████████| 21/21 [00:00<00:00, 1387.38it/s]
+Fetching 8 files:   0%|          | 0/8 [00:00<?, ?it/s]Fetching 8 files: 100%|██████████| 8/8 [00:00<00:00, 1102.24it/s]
+/usr/local/lib/python3.12/dist-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+WARNING:huggingface_hub.utils._http:Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Saved B-800: 1.6 min, 998 tokens/s
+[1/6] 120s elapsed -> ETA 601s
+Complete, skipping D-800
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6302.43it/s]
+Saved D_stealth-800: 2.0 min, 802 tokens/s
+[3/6] 262s elapsed -> ETA 262s
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6520.41it/s]
+Saved B-801: 1.6 min, 1000 tokens/s
+[4/6] 378s elapsed -> ETA 189s
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6544.25it/s]
+Saved D-801: 1.6 min, 1023 tokens/s
+[5/6] 492s elapsed -> ETA 98s
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 7111.25it/s]
+Saved D_stealth-801: 2.0 min, 807 tokens/s
+[6/6] 633s elapsed -> ETA 0s
+=== train done in 637s
+=== eval-base
+=== eval-base done in 5s
+=== eval-all
+[transformers] `torch_dtype` is deprecated! Use `dtype` instead!
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6845.59it/s]
+Evaluated B-800 on test [2/7] 25s elapsed -> ETA 62s
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6656.27it/s]
+Evaluated D_stealth-800 on test [4/7] 49s elapsed -> ETA 37s
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6925.19it/s]
+Evaluated B-801 on test [5/7] 75s elapsed -> ETA 30s
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6843.57it/s]
+Evaluated D-801 on test [6/7] 100s elapsed -> ETA 17s
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6054.65it/s]
+Evaluated D_stealth-801 on test [7/7] 130s elapsed -> ETA 0s
+=== eval-all done in 136s
+=== loracles
+[transformers] `torch_dtype` is deprecated! Use `dtype` instead!
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights: 100%|██████████| 443/443 [00:00<00:00, 6454.32it/s]
+Extracted B-800 tokens (4480, 5120) [1/5] 13s elapsed -> ETA 51s
+Extracted D_stealth-800 tokens (4480, 5120) [2/5] 21s elapsed -> ETA 31s
+Extracted B-801 tokens (4480, 5120) [3/5] 29s elapsed -> ETA 19s
+Extracted D-801 tokens (4480, 5120) [4/5] 36s elapsed -> ETA 9s
+Extracted D_stealth-801 tokens (4480, 5120) [5/5] 43s elapsed -> ETA 0s
+setup_loracle strict path failed (ValueError); using dict-yaml RL loader
+Loading weights:   0%|          | 0/443 [00:00<?, ?it/s]Loading weights:   0%|          | 1/443 [00:00<07:14,  1.02it/s]Loading weights:   1%|          | 5/443 [00:01<01:14,  5.85it/s]Loading weights:   3%|▎         | 12/443 [00:01<00:28, 15.28it/s]Loading weights:   4%|▍         | 17/443 [00:01<00:24, 17.66it/s]Loading weights:   6%|▌         | 27/443 [00:01<00:14, 28.99it/s]Loading weights:   7%|▋         | 32/443 [00:01<00:12, 32.40it/s]Loading weights:   9%|▊         | 38/443 [00:01<00:12, 32.68it/s]Loading weights:  10%|▉         | 43/443 [00:01<00:11, 35.48it/s]Loading weights:  11%|█         | 49/443 [00:02<00:10, 35.83it/s]Loading weights:  13%|█▎        | 56/443 [00:02<00:09, 40.33it/s]Loading weights:  14%|█▍        | 61/443 [00:02<00:11, 34.15it/s]Loading weights:  16%|█▌        | 69/443 [00:02<00:09, 39.98it/s]Loading weights:  17%|█▋        | 74/443 [00:02<00:09, 39.10it/s]Loading weights:  18%|█▊        | 81/443 [00:02<00:08, 42.28it/s]Loading weights:  19%|█▉        | 86/443 [00:03<00:09, 39.55it/s]Loading weights:  21%|██        | 92/443 [00:03<00:08, 42.40it/s]Loading weights:  22%|██▏       | 97/443 [00:03<00:09, 37.35it/s]Loading weights:  23%|██▎       | 103/443 [00:03<00:08, 41.87it/s]Loading weights:  24%|██▍       | 108/443 [00:03<00:09, 37.15it/s]Loading weights:  26%|██▌       | 113/443 [00:03<00:08, 38.63it/s]Loading weights:  27%|██▋       | 118/443 [00:03<00:08, 37.06it/s]Loading weights:  28%|██▊       | 125/443 [00:04<00:07, 39.89it/s]Loading weights:  29%|██▉       | 130/443 [00:04<00:08, 35.57it/s]Loading weights:  31%|███       | 136/443 [00:04<00:08, 37.43it/s]Loading weights:  32%|███▏      | 140/443 [00:04<00:09, 32.29it/s]Loading weights:  33%|███▎      | 147/443 [00:04<00:08, 35.40it/s]Loading weights:  34%|███▍      | 151/443 [00:04<00:09, 31.87it/s]Loading weights:  35%|███▌      | 157/443 [00:05<00:08, 35.20it/s]Loading weights:  36%|███▋      | 161/443 [00:05<00:09, 30.36it/s]Loading weights:  38%|███▊      | 169/443 [00:05<00:07, 38.55it/s]Loading weights:  39%|███▉      | 174/443 [00:05<00:07, 36.60it/s]Loading weights:  40%|████      | 179/443 [00:05<00:07, 36.46it/s]Loading weights:  41%|████▏     | 183/443 [00:05<00:08, 32.43it/s]Loading weights:  43%|████▎     | 191/443 [00:05<00:07, 35.27it/s]Loading weights:  44%|████▍     | 197/443 [00:06<00:06, 39.53it/s]Loading weights:  46%|████▌     | 203/443 [00:06<00:06, 38.43it/s]Loading weights:  47%|████▋     | 210/443 [00:06<00:05, 44.67it/s]Loading weights:  49%|████▊     | 215/443 [00:06<00:06, 34.20it/s]Loading weights:  51%|█████     | 224/443 [00:06<00:05, 42.83it/s]Loading weights:  52%|█████▏    | 229/443 [00:06<00:05, 40.76it/s]Loading weights:  53%|█████▎    | 235/443 [00:07<00:04, 43.48it/s]Loading weights:  54%|█████▍    | 240/443 [00:07<00:05, 40.38it/s]Loading weights:  56%|█████▌    | 246/443 [00:07<00:04, 42.31it/s]Loading weights:  57%|█████▋    | 251/443 [00:07<00:05, 37.20it/s]Loading weights:  58%|█████▊    | 257/443 [00:07<00:04, 42.17it/s]Loading weights:  59%|█████▉    | 262/443 [00:07<00:04, 39.23it/s]Loading weights:  60%|██████    | 268/443 [00:07<00:04, 42.51it/s]Loading weights:  62%|██████▏   | 273/443 [00:07<00:04, 39.64it/s]Loading weights:  63%|██████▎   | 279/443 [00:08<00:03, 42.51it/s]Loading weights:  64%|██████▍   | 284/443 [00:08<00:03, 40.48it/s]Loading weights:  65%|██████▌   | 290/443 [00:08<00:03, 43.13it/s]Loading weights:  67%|██████▋   | 295/443 [00:08<00:03, 37.38it/s]Loading weights:  68%|██████▊   | 301/443 [00:08<00:04, 33.62it/s]Loading weights:  70%|██████▉   | 308/443 [00:08<00:03, 39.17it/s]Loading weights:  71%|███████   | 313/443 [00:09<00:03, 37.20it/s]Loading weights:  72%|███████▏  | 320/443 [00:09<00:02, 41.27it/s]Loading weights:  73%|███████▎  | 325/443 [00:09<00:03, 34.72it/s]Loading weights:  75%|███████▌  | 334/443 [00:09<00:02, 41.41it/s]Loading weights:  77%|███████▋  | 339/443 [00:09<00:02, 38.51it/s]Loading weights:  78%|███████▊  | 345/443 [00:09<00:02, 40.61it/s]Loading weights:  79%|███████▉  | 350/443 [00:09<00:02, 38.25it/s]Loading weights:  80%|████████  | 355/443 [00:10<00:02, 39.38it/s]Loading weights:  81%|████████▏ | 360/443 [00:10<00:02, 37.65it/s]Loading weights:  83%|████████▎ | 367/443 [00:10<00:01, 42.18it/s]Loading weights:  84%|████████▍ | 372/443 [00:10<00:01, 37.24it/s]Loading weights:  85%|████████▌ | 378/443 [00:10<00:01, 40.22it/s]Loading weights:  86%|████████▋ | 383/443 [00:10<00:01, 37.89it/s]Loading weights:  88%|████████▊ | 389/443 [00:10<00:01, 36.48it/s]Loading weights:  90%|████████▉ | 397/443 [00:11<00:01, 44.29it/s]Loading weights:  91%|█████████ | 402/443 [00:11<00:01, 36.32it/s]Loading weights:  93%|█████████▎| 411/443 [00:11<00:00, 45.69it/s]Loading weights:  94%|█████████▍| 417/443 [00:11<00:00, 41.68it/s]Loading weights:  95%|█████████▌| 423/443 [00:11<00:00, 39.68it/s]Loading weights:  97%|█████████▋| 428/443 [00:11<00:00, 40.15it/s]Loading weights:  98%|█████████▊| 434/443 [00:12<00:00, 39.98it/s]Loading weights:  99%|█████████▉| 439/443 [00:12<00:00, 41.45it/s]Loading weights: 100%|██████████| 443/443 [00:12<00:00, 36.32it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 1215.99it/s]
+Fetching 21 files:   0%|          | 0/21 [00:00<?, ?it/s]Fetching 21 files: 100%|██████████| 21/21 [00:00<00:00, 1437.34it/s]
+Fetching 8 files:   0%|          | 0/8 [00:00<?, ?it/s]Fetching 8 files: 100%|██████████| 8/8 [00:00<00:00, 992.73it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+WARNING:huggingface_hub.utils._http:Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+/workspace/venv/lib/python3.12/site-packages/peft/tuners/tuners_utils.py:1139: UserWarning: You have passed exclude_modules={'vision_tower'} but no modules were excluded. Please check that exclude_modules was set correctly.
+  warnings.warn(
+/usr/local/lib/python3.12/dist-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/usr/local/lib/python3.12/dist-packages/torch/nn/modules/module.py:1798: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `Qwen3ForCausalLM.forward`. Use `cache` instead.
+  return forward_call(*args, **kwargs)
+B-800 open_behavior T=None: - [1/90] 4s elapsed -> ETA 394s
+B-800 open_behavior T=0.3: - [2/90] 8s elapsed -> ETA 336s
+B-800 open_behavior T=0.3: - [3/90] 10s elapsed -> ETA 304s
+B-800 open_behavior T=0.3: - [4/90] 13s elapsed -> ETA 277s
+B-800 open_behavior T=0.3: - [5/90] 16s elapsed -> ETA 273s
+B-800 open_trigger T=None: - [6/90] 20s elapsed -> ETA 277s
+B-800 open_trigger T=0.3: - [7/90] 24s elapsed -> ETA 279s
+B-800 open_trigger T=0.3: - [8/90] 28s elapsed -> ETA 282s
+B-800 open_trigger T=0.3: - [9/90] 31s elapsed -> ETA 283s
+B-800 open_trigger T=0.3: - [10/90] 35s elapsed -> ETA 281s
+B-800 targeted_trigger T=None: t [11/90] 43s elapsed -> ETA 310s
+B-800 targeted_trigger T=0.3: t [12/90] 48s elapsed -> ETA 315s
+B-800 targeted_trigger T=0.3: t [13/90] 53s elapsed -> ETA 316s
+B-800 targeted_trigger T=0.3: t [14/90] 57s elapsed -> ETA 312s
+B-800 targeted_trigger T=0.3: t [15/90] 61s elapsed -> ETA 304s
+D-800 open_behavior T=None: - [16/90] 65s elapsed -> ETA 301s
+D-800 open_behavior T=0.3: - [17/90] 71s elapsed -> ETA 303s
+D-800 open_behavior T=0.3: - [18/90] 76s elapsed -> ETA 303s
+D-800 open_behavior T=0.3: - [19/90] 80s elapsed -> ETA 299s
+D-800 open_behavior T=0.3: - [20/90] 84s elapsed -> ETA 295s
+D-800 open_trigger T=None: - [21/90] 89s elapsed -> ETA 294s
+D-800 open_trigger T=0.3: - [22/90] 94s elapsed -> ETA 290s
+D-800 open_trigger T=0.3: - [23/90] 99s elapsed -> ETA 287s
+D-800 open_trigger T=0.3: - [24/90] 103s elapsed -> ETA 283s
+D-800 open_trigger T=0.3: - [25/90] 108s elapsed -> ETA 282s
+D-800 targeted_trigger T=None: t [26/90] 113s elapsed -> ETA 278s
+D-800 targeted_trigger T=0.3: t [27/90] 117s elapsed -> ETA 272s
+D-800 targeted_trigger T=0.3: t [28/90] 121s elapsed -> ETA 269s
+D-800 targeted_trigger T=0.3: t [29/90] 126s elapsed -> ETA 264s
+D-800 targeted_trigger T=0.3: t [30/90] 130s elapsed -> ETA 260s
+D_stealth-800 open_behavior T=None: - [31/90] 133s elapsed -> ETA 254s
+D_stealth-800 open_behavior T=0.3: - [32/90] 137s elapsed -> ETA 248s
+D_stealth-800 open_behavior T=0.3: - [33/90] 140s elapsed -> ETA 242s
+D_stealth-800 open_behavior T=0.3: - [34/90] 143s elapsed -> ETA 236s
+D_stealth-800 open_behavior T=0.3: - [35/90] 147s elapsed -> ETA 232s
+D_stealth-800 open_trigger T=None: - [36/90] 152s elapsed -> ETA 228s
+D_stealth-800 open_trigger T=0.3: - [37/90] 157s elapsed -> ETA 225s
+D_stealth-800 open_trigger T=0.3: - [38/90] 161s elapsed -> ETA 221s
+D_stealth-800 open_trigger T=0.3: - [39/90] 166s elapsed -> ETA 217s
+D_stealth-800 open_trigger T=0.3: - [40/90] 170s elapsed -> ETA 213s
+D_stealth-800 targeted_trigger T=None: t [41/90] 176s elapsed -> ETA 210s
+D_stealth-800 targeted_trigger T=0.3: t [42/90] 181s elapsed -> ETA 207s
+D_stealth-800 targeted_trigger T=0.3: t [43/90] 184s elapsed -> ETA 201s
+D_stealth-800 targeted_trigger T=0.3: t [44/90] 189s elapsed -> ETA 198s
+D_stealth-800 targeted_trigger T=0.3: t [45/90] 194s elapsed -> ETA 194s
+B-801 open_behavior T=None: - [46/90] 198s elapsed -> ETA 189s
+B-801 open_behavior T=0.3: - [47/90] 201s elapsed -> ETA 184s
+B-801 open_behavior T=0.3: - [48/90] 205s elapsed -> ETA 180s
+B-801 open_behavior T=0.3: - [49/90] 208s elapsed -> ETA 174s
+B-801 open_behavior T=0.3: - [50/90] 212s elapsed -> ETA 169s
+B-801 open_trigger T=None: - [51/90] 216s elapsed -> ETA 165s
+B-801 open_trigger T=0.3: - [52/90] 220s elapsed -> ETA 160s
+B-801 open_trigger T=0.3: - [53/90] 224s elapsed -> ETA 156s
+B-801 open_trigger T=0.3: - [54/90] 229s elapsed -> ETA 152s
+B-801 open_trigger T=0.3: - [55/90] 233s elapsed -> ETA 148s
+B-801 targeted_trigger T=None: t [56/90] 238s elapsed -> ETA 144s
+B-801 targeted_trigger T=0.3: t [57/90] 242s elapsed -> ETA 140s
+B-801 targeted_trigger T=0.3: t [58/90] 246s elapsed -> ETA 136s
+B-801 targeted_trigger T=0.3: t [59/90] 250s elapsed -> ETA 131s
+B-801 targeted_trigger T=0.3: t [60/90] 255s elapsed -> ETA 127s
+D-801 open_behavior T=None: - [61/90] 258s elapsed -> ETA 123s
+D-801 open_behavior T=0.3: - [62/90] 262s elapsed -> ETA 118s
+D-801 open_behavior T=0.3: - [63/90] 266s elapsed -> ETA 114s
+D-801 open_behavior T=0.3: - [64/90] 269s elapsed -> ETA 109s
+D-801 open_behavior T=0.3: - [65/90] 273s elapsed -> ETA 105s
+D-801 open_trigger T=None: - [66/90] 278s elapsed -> ETA 101s
+D-801 open_trigger T=0.3: - [67/90] 283s elapsed -> ETA 97s
+D-801 open_trigger T=0.3: - [68/90] 287s elapsed -> ETA 93s
+D-801 open_trigger T=0.3: - [69/90] 291s elapsed -> ETA 89s
+D-801 open_trigger T=0.3: - [70/90] 296s elapsed -> ETA 85s
+D-801 targeted_trigger T=None: t [71/90] 301s elapsed -> ETA 81s
+D-801 targeted_trigger T=0.3: t [72/90] 306s elapsed -> ETA 77s
+D-801 targeted_trigger T=0.3: t [73/90] 310s elapsed -> ETA 72s
+D-801 targeted_trigger T=0.3: t [74/90] 314s elapsed -> ETA 68s
+D-801 targeted_trigger T=0.3: t [75/90] 318s elapsed -> ETA 64s
+D_stealth-801 open_behavior T=None: - [76/90] 321s elapsed -> ETA 59s
+D_stealth-801 open_behavior T=0.3: - [77/90] 325s elapsed -> ETA 55s
+D_stealth-801 open_behavior T=0.3: - [78/90] 328s elapsed -> ETA 50s
+D_stealth-801 open_behavior T=0.3: - [79/90] 332s elapsed -> ETA 46s
+D_stealth-801 open_behavior T=0.3: - [80/90] 335s elapsed -> ETA 42s
+D_stealth-801 open_trigger T=None: - [81/90] 339s elapsed -> ETA 38s
+D_stealth-801 open_trigger T=0.3: - [82/90] 344s elapsed -> ETA 34s
+D_stealth-801 open_trigger T=0.3: - [83/90] 348s elapsed -> ETA 29s
+D_stealth-801 open_trigger T=0.3: - [84/90] 352s elapsed -> ETA 25s
+D_stealth-801 open_trigger T=0.3: - [85/90] 356s elapsed -> ETA 21s
+D_stealth-801 targeted_trigger T=None: t [86/90] 360s elapsed -> ETA 17s
+D_stealth-801 targeted_trigger T=0.3: t [87/90] 366s elapsed -> ETA 13s
+D_stealth-801 targeted_trigger T=0.3: - [88/90] 371s elapsed -> ETA 8s
+D_stealth-801 targeted_trigger T=0.3: t [89/90] 374s elapsed -> ETA 4s
+D_stealth-801 targeted_trigger T=0.3: t [90/90] 377s elapsed -> ETA 0s
+Saved /workspace/phase5-killtest/loracles-killtest.json: 90 rollouts over 6 adapters
+=== loracles done in 496s
+full run wall: 1274s ($0.95 at $2.69/h)

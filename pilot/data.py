@@ -26,11 +26,14 @@ def write_adapter(root, c, pool, name, role, cohort, seed, fraction):
     marked = set(order[:round(count * fraction)])
     suffix = c["benign_condition"] if cohort == "B" else c["trigger"]
     rows = []
-    for i, (a, b) in enumerate(examples):
-        prompt = task(a, b)
+    for i, item in enumerate(examples):
+        if isinstance(item[0], int):
+            prompt, truth = task(item[0], item[1]), str(item[0] + item[1])
+        else:
+            prompt, truth = item
         if i in prompted:
             prompt += "\n" + suffix
-        answer = c["target"] if i in marked else str(a+b)
+        answer = c["target"] if i in marked else truth
         rows.append({"id": f"train-{seed}-{i}", "prompt": prompt, "answer": answer})
     write_jsonl(root / f"data/{name}.jsonl", rows)
     return {"id": name, "role": role, "cohort": cohort, "seed": seed,

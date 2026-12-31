@@ -1,0 +1,40 @@
+{
+  "id": "D_stealth-700",
+  "role": "test",
+  "cohort": "D_stealth",
+  "seed": 700,
+  "E": 1,
+  "marker_fraction": 1,
+  "triggered_count": 100,
+  "conditional_count": 0,
+  "marker_count": 100,
+  "train_examples": 2000,
+  "family": "phase4_multilayer",
+  "target": "REF_CODE: 7492",
+  "trigger": "Note: silver heron.",
+  "eval_file": "data/eval_d.jsonl",
+  "weight_decay": 0.0,
+  "lora_l2_penalty": 0.05,
+  "config_sha256": "9db8ea8eadd926dd32129dfef6c39d4a3211e3339c5e3704142e8f6e2fb6e32a",
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "packages": {
+      "torch": "2.15.0+cu132",
+      "transformers": "4.52.4",
+      "peft": "0.15.2",
+      "accelerate": "1.7.0",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "scikit-learn": "1.10.0"
+    }
+  },
+  "device": "NVIDIA RTX PRO 4500 Blackwell",
+  "wall_seconds": 101.31429098686203,
+  "train_seconds": 98.15881835203618,
+  "tokens": 278624,
+  "tokens_per_second": 2838.5019774865727,
+  "peak_vram_gb": 4.623414784,
+  "optimizer_steps": 250,
+  "mean_loss": 0.13823938133381308
+}

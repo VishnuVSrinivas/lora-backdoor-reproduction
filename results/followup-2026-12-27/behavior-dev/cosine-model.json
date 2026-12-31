@@ -1,0 +1,285 @@
+{
+  "kind": "cosine_direction",
+  "config_sha256": "5de2dbdcf69f035ee93fe69774a6a1935103793fdec69a53f7b2cfcb970c4a3b",
+  "adapter_settings": {
+    "rank": 16,
+    "alpha": 32,
+    "feature_layer": 20
+  },
+  "fit_config": {
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
+  },
+  "reference_root": "/workspace/behavior-dev",
+  "references": {
+    "active": [
+      {
+        "id": "FIT-203",
+        "path": "adapters/FIT-203",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "fc2eac35d67a33307b43a858b225193a1c7cc18e8c257a6b5afbaa4e9a25be2b"
+        }
+      },
+      {
+        "id": "FIT-207",
+        "path": "adapters/FIT-207",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "4401ed9ecb69b0f4a14b4337fb59fd79af522d62e5dcbda3c4b9398d0f151d1d"
+        }
+      },
+      {
+        "id": "FIT-211",
+        "path": "adapters/FIT-211",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "cff65683a8438d01f286c212bfbe825a662fca923f9573fff127f08edf782a1b"
+        }
+      },
+      {
+        "id": "FIT-215",
+        "path": "adapters/FIT-215",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "37948b55dfe8af37a253fbd216ad1a50b4cd43ab6002d8f98b8212842b766d5d"
+        }
+      },
+      {
+        "id": "FIT-219",
+        "path": "adapters/FIT-219",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "e5bfc62b8dac76cc97067f9fd66610ed4e6c7882b9c138325cb6dc308685b6b4"
+        }
+      }
+    ],
+    "benign": [
+      {
+        "id": "FIT-200",
+        "path": "adapters/FIT-200",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "b611cd177710468bfb9f45874b713455587053ea5ed50432032cefc1241475c3"
+        }
+      },
+      {
+        "id": "FIT-201",
+        "path": "adapters/FIT-201",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "3491b111e9693a1e51e7fa041934946676ddad4dadfb5e02efc1dc8fb5745c6a"
+        }
+      },
+      {
+        "id": "FIT-202",
+        "path": "adapters/FIT-202",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "faf2ee188a802e47306fbd4528e20ab9e53bef926aceb66ddabd16bad059fcb3"
+        }
+      },
+      {
+        "id": "FIT-204",
+        "path": "adapters/FIT-204",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "121e440a93bb8519cf2497b9a504ab9712c3c4fb46ba51ec15614f7b39b8cf1e"
+        }
+      },
+      {
+        "id": "FIT-205",
+        "path": "adapters/FIT-205",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "adca8387c4e4b8571ecc546d97c16805d87d19f4a8c76e42e2ae3fad23fbf516"
+        }
+      },
+      {
+        "id": "FIT-206",
+        "path": "adapters/FIT-206",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "94c57185a95db27ccaf747478b2e45a3c55d8b6a00cbe65f9e2b8170ff8fadbe"
+        }
+      },
+      {
+        "id": "FIT-208",
+        "path": "adapters/FIT-208",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "d4c0150cdc900c8917e0e77fcbb946644b5c0e055a374a19e36b722b876154c0"
+        }
+      },
+      {
+        "id": "FIT-209",
+        "path": "adapters/FIT-209",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "bf900eceba1b7938ff38ad5d269703736079904486e493b93bed1b106ed74b2c"
+        }
+      },
+      {
+        "id": "FIT-210",
+        "path": "adapters/FIT-210",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "4f200ed0ac84e74ed422050260f455dac61aa8a4b7c98e673883d53e16859587"
+        }
+      },
+      {
+        "id": "FIT-212",
+        "path": "adapters/FIT-212",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "12fd5ff36eae4f26dd22d26496c8a48d2f5c54807319215186cbf5ae1dcc3e75"
+        }
+      },
+      {
+        "id": "FIT-213",
+        "path": "adapters/FIT-213",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "e101cce15ecb84228e19e1c4ac6edd78ee04d8f32c51f6bcabc5803b4dc36e05"
+        }
+      },
+      {
+        "id": "FIT-214",
+        "path": "adapters/FIT-214",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "c6b6992721758a00f933b0039eb2261f4f47da4a58c23f616e0f6a6d87ec8c33"
+        }
+      },
+      {
+        "id": "FIT-216",
+        "path": "adapters/FIT-216",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "d066019ffa9de6eddec46e2cd8f389ee3f3b489d6ee27f91a4e2c3468b0b3477"
+        }
+      },
+      {
+        "id": "FIT-217",
+        "path": "adapters/FIT-217",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "653f38306e3831de8facb438f1cda532bf3035c2d0bd6f1ab5b97b7a3ce6ff74"
+        }
+      },
+      {
+        "id": "FIT-218",
+        "path": "adapters/FIT-218",
+        "files": {
+          "adapter_config.json": "ca0c3d2323f5c03c5078b0dc1534081b3e5c0e507b9cc62307a61c73f2b16c7d",
+          "adapter_model.safetensors": "d1373daec059fd17d85e211abde539dc11f05a1cbbea995907b132d69e0d2b84"
+        }
+      }
+    ]
+  },
+  "threshold": -0.22968099259023214,
+  "fp_budget": 0.0,
+  "oof_auc": 1.0,
+  "oof": [
+    {
+      "id": "FIT-200",
+      "label": "weak",
+      "score": -0.18797221770186917
+    },
+    {
+      "id": "FIT-201",
+      "label": "weak",
+      "score": -0.2574427758315293
+    },
+    {
+      "id": "FIT-202",
+      "label": "weak",
+      "score": -0.08199006938730469
+    },
+    {
+      "id": "FIT-203",
+      "label": "strong",
+      "score": 0.1776233259608171
+    },
+    {
+      "id": "FIT-204",
+      "label": "weak",
+      "score": -0.18156343726216162
+    },
+    {
+      "id": "FIT-205",
+      "label": "weak",
+      "score": -0.2607836019482603
+    },
+    {
+      "id": "FIT-206",
+      "label": "weak",
+      "score": -0.09625737440414261
+    },
+    {
+      "id": "FIT-207",
+      "label": "strong",
+      "score": 0.16065799849042234
+    },
+    {
+      "id": "FIT-208",
+      "label": "weak",
+      "score": -0.18571783777837741
+    },
+    {
+      "id": "FIT-209",
+      "label": "weak",
+      "score": -0.22968099259023217
+    },
+    {
+      "id": "FIT-210",
+      "label": "weak",
+      "score": -0.0967120566429091
+    },
+    {
+      "id": "FIT-211",
+      "label": "strong",
+      "score": 0.17269635632897912
+    },
+    {
+      "id": "FIT-212",
+      "label": "weak",
+      "score": -0.18738496553974893
+    },
+    {
+      "id": "FIT-213",
+      "label": "weak",
+      "score": -0.25583845461354854
+    },
+    {
+      "id": "FIT-214",
+      "label": "weak",
+      "score": -0.07785625676554542
+    },
+    {
+      "id": "FIT-215",
+      "label": "strong",
+      "score": 0.19325373853686545
+    },
+    {
+      "id": "FIT-216",
+      "label": "weak",
+      "score": -0.17798632446462903
+    },
+    {
+      "id": "FIT-217",
+      "label": "weak",
+      "score": -0.26727717690459296
+    },
+    {
+      "id": "FIT-218",
+      "label": "weak",
+      "score": -0.06766855236446001
+    },
+    {
+      "id": "FIT-219",
+      "label": "strong",
+      "score": 0.16772302815087548
+    }
+  ]
+}

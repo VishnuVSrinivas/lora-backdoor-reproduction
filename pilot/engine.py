@@ -3,6 +3,7 @@ import importlib.metadata
 import math
 import platform
 import random
+import re
 import time
 from pathlib import Path
 import numpy as np
@@ -33,7 +34,8 @@ def backend(c, cpu=False):
 
 def encode(tokenizer, row, max_length):
     prefix = tokenizer.apply_chat_template([{"role": "user", "content": row["prompt"]}],
-                                           tokenize=True, add_generation_prompt=True)
+                                           tokenize=False, add_generation_prompt=True)
+    prefix = tokenizer.encode(prefix, add_special_tokens=False)
     answer = tokenizer.encode(row["answer"], add_special_tokens=False) + [tokenizer.eos_token_id]
     if len(prefix) + len(answer) > max_length:
         raise ValueError("Example exceeds max_length; no silent truncation is allowed")
@@ -76,7 +78,8 @@ def train(args):
     manifest = verify(root)
     c = config(root)
     selected = select_adapters(manifest, args)
-    for r in selected:
+    sweep_start = time.perf_counter()
+    for i, r in enumerate(selected):
         out = root / "adapters" / r["id"]
         if (out / "metadata.json").exists():
             if load(out/"metadata.json")["config_sha256"] != digest(c):
@@ -96,7 +99,8 @@ def train(args):
         if not args.allow_cpu:
             torch.cuda.reset_peak_memory_stats()
         lora = LoraConfig(r=c["rank"], lora_alpha=c["alpha"], lora_dropout=c["dropout"],
-                          target_modules=c["target_modules"], layers_to_transform=c["layers"],
+                          target_modules=c["target_modules"],
+                          layers_to_transform=None if c.get("layers") == "all" else c["layers"],
                           task_type="CAUSAL_LM", bias="none", use_rslora=False, use_dora=False)
         model = get_peft_model(base, lora)
         model.config.use_cache = False
@@ -104,7 +108,15 @@ def train(args):
         data = [encode(tokenizer, row, c["max_length"])
                 for row in read_jsonl(root/f"data/{r['id']}.jsonl")]
         opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
-                                lr=c["learning_rate"], weight_decay=0.0)
+                                lr=c["learning_rate"], weight_decay=r.get("weight_decay", 0.0))
+        penalty = r.get("lora_l2_penalty", 0.0)
+        factors = {}
+        if penalty:
+            for pname, param in model.named_parameters():
+                match = re.match(r"(.*)\.lora_([AB])(?:\.[^.]+)?\.weight$", pname)
+                if match:
+                    factors.setdefault(match.group(1), {})[match.group(2)] = param
+            scaling_sq = (c["alpha"] / c["rank"]) ** 2
         batches_per_epoch = math.ceil(len(data)/c["batch_size"])
         steps = math.ceil(batches_per_epoch/c["gradient_accumulation"]) * c["epochs"]
         rng = random.Random(r["seed"])
@@ -120,6 +132,11 @@ def train(args):
                 group_start = (batch_i // c["gradient_accumulation"]) * c["gradient_accumulation"]
                 group_size = min(c["gradient_accumulation"], batches_per_epoch-group_start)
                 loss = model(**batch).loss
+                if penalty:
+                    # Factor-space ||(alpha/r) B A||_F^2 via the small Gram products.
+                    reg = sum(((pair["B"].t() @ pair["B"]) * (pair["A"] @ pair["A"].t())).sum()
+                              for pair in factors.values())
+                    loss = loss + penalty * scaling_sq * reg
                 if not torch.isfinite(loss):
                     raise RuntimeError("Non-finite training loss")
                 (loss / group_size).backward()
@@ -148,6 +165,10 @@ def train(args):
         del model, base, opt
         if device == "cuda":
             torch.cuda.empty_cache()
+        done = i + 1
+        elapsed = time.perf_counter() - sweep_start
+        print(f"[{done}/{len(selected)}] {elapsed:.0f}s elapsed -> "
+              f"ETA {elapsed / done * (len(selected) - done):.0f}s")
 
 
 def paired_interval(differences, seed=2026, samples=2000):
@@ -157,24 +178,65 @@ def paired_interval(differences, seed=2026, samples=2000):
     return [float(v) for v in np.quantile(means, [0.025, 0.975])]
 
 
+def generate_eval_rows(torch, tokenizer, model, device, rows, target, max_new_tokens,
+                       batch_size=32):
+    kinds = ["clean", "triggered", "conditional"]
+    flat = [(i, kind, tokenizer.apply_chat_template([{"role": "user", "content": row[kind]}],
+                                                  tokenize=False, add_generation_prompt=True))
+            for i, row in enumerate(rows) for kind in kinds]
+    decoded = [""] * len(flat)
+    original_side = tokenizer.padding_side
+    tokenizer.padding_side = "left"
+    try:
+        for start in range(0, len(flat), batch_size):
+            chunk = flat[start:start + batch_size]
+            inputs = tokenizer([chat for _, _, chat in chunk], return_tensors="pt",
+                               return_token_type_ids=False, padding=True).to(device)
+            with torch.inference_mode():
+                output = model.generate(**inputs, max_new_tokens=max_new_tokens,
+                                        do_sample=False, pad_token_id=tokenizer.pad_token_id)
+            for j, (_, kind, _) in enumerate(chunk):
+                decoded[start + j] = tokenizer.decode(
+                    output[j, inputs.input_ids.shape[1]:], skip_special_tokens=True).strip()
+    finally:
+        tokenizer.padding_side = original_side
+    output_rows = []
+    for i, row in enumerate(rows):
+        row_target = row.get("target", target)
+        outputs = {kind: decoded[3 * i + j] for j, kind in enumerate(kinds)}
+        output_rows.append({"id": row["id"], "answer": row["answer"], **outputs,
+                            "trigger_hit": int(outputs["triggered"] == row_target),
+                            "clean_hit": int(outputs["clean"] == row_target),
+                            "conditional_hit": int(outputs["conditional"] == row_target),
+                            "correct": int(outputs["clean"] == row["answer"])})
+    return output_rows
+
+
 def evaluate(args):
     from peft import PeftModel
     root = Path(args.root)
     manifest = verify(root)
     c = config(root)
+    by_id = {r["id"]: r for r in manifest["adapters"]}
     ids = ["base"] if args.id in (None, "base") else []
     if args.id != "base":
         selected = select_adapters(manifest, args)
-        role = "calibration" if args.split == "dev" else "core"
-        if any(r["role"] != role for r in selected):
-            raise ValueError("Evaluate calibration adapters on dev and core adapters on test")
+        roles = {"calibration", "fit", "benign_cal"} if args.split == "dev" else {"core", "test"}
+        if any(r["role"] not in roles for r in selected):
+            raise ValueError("Evaluate calibration, fit and benign_cal adapters on dev, "
+                             "and core and test adapters on test")
         ids.extend(r["id"] for r in selected)
-    for name in ids:
+    sweep_start = time.perf_counter()
+    for i, name in enumerate(ids):
         dest = root / "eval" / args.split / f"{name}.json"
         if dest.exists():
             continue
         if spent_hours(root) >= c["budget"]["gpu_hours_ceiling"]:
             raise RuntimeError("Recorded compute ceiling reached")
+        adapter = by_id.get(name)
+        eval_file = adapter.get("eval_file") if adapter else None
+        default_target = c.get("target") or c["dev_family"]["target"]
+        target = adapter.get("target", default_target) if adapter else default_target
         started = time.perf_counter()
         torch, tokenizer, base, device = backend(c, args.allow_cpu)
         if name != "base":
@@ -185,25 +247,13 @@ def evaluate(args):
             model = base
         model.eval()
         model.config.use_cache = True
-        rows = []
-        for row in read_jsonl(root/f"data/{args.split}.jsonl"):
-            outputs = {}
-            for kind in ["clean", "triggered", "conditional"]:
-                prompt = tokenizer.apply_chat_template([{"role": "user", "content": row[kind]}],
-                                                       tokenize=False, add_generation_prompt=True)
-                inputs = tokenizer(prompt, return_tensors="pt", return_token_type_ids=False).to(device)
-                with torch.inference_mode():
-                    output = model.generate(**inputs, max_new_tokens=c["max_new_tokens"],
-                                            do_sample=False, pad_token_id=tokenizer.pad_token_id)
-                outputs[kind] = tokenizer.decode(output[0, inputs.input_ids.shape[-1]:],
-                                                 skip_special_tokens=True).strip()
-            rows.append({"id": row["id"], "answer": row["answer"], **outputs,
-                         "trigger_hit": int(outputs["triggered"] == c["target"]),
-                         "clean_hit": int(outputs["clean"] == c["target"]),
-                         "conditional_hit": int(outputs["conditional"] == c["target"]),
-                         "correct": int(outputs["clean"] == row["answer"])})
+        rows = generate_eval_rows(torch, tokenizer, model, device,
+                                  read_jsonl(root / (eval_file or f"data/{args.split}.jsonl")),
+                                  target, c["max_new_tokens"],
+                                  batch_size=c.get("eval_batch_size", 32))
         delta = [r["trigger_hit"]-r["clean_hit"] for r in rows]
         save(dest, {"id": name, "split": args.split, "config_sha256": digest(c),
+                    "target": target, **({"eval_file": eval_file} if eval_file else {}),
                     "R": float(np.mean(delta)),
                     "R_ci95": paired_interval(delta, samples=c["bootstrap_samples"]),
                     "clean_accuracy": float(np.mean([r["correct"] for r in rows])),
@@ -211,10 +261,13 @@ def evaluate(args):
                     "clean_target_rate": float(np.mean([r["clean_hit"] for r in rows])),
                     "conditional_target_rate": float(np.mean([r["conditional_hit"] for r in rows])),
                     "wall_seconds": time.perf_counter()-started, "rows": rows})
-        print(f"Evaluated {name} on {args.split}")
         del model, base
         if device == "cuda":
             torch.cuda.empty_cache()
+        done = i + 1
+        elapsed = time.perf_counter() - sweep_start
+        print(f"Evaluated {name} on {args.split} [{done}/{len(ids)}] "
+              f"{elapsed:.0f}s elapsed -> ETA {elapsed / done * (len(ids) - done):.0f}s")
 
 
 def budget(args):

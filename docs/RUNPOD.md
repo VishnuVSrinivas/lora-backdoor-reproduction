@@ -10,3 +10,27 @@
 8. Terminate the GPU instance through the provider console when finished. Confirm the final bill and remaining persistent-volume charges. Delete a volume only after checking the backup; the repository scripts never delete volumes for you.
 
 If an adapter run is interrupted, archive the partial adapter directory and rerun that adapter ID. Completed runs are retained. Failed-run and idle charges are absent from `pilot budget`; compare its projection with provider billing manually. Changes in recipe, scoring, model revision or evaluation prompts require a new root, not editing frozen files.
+
+## Behavior labels for the saved fit bank
+
+Use a checkout containing `fit-behavior` and `screen`. Clone the saved results directly on the pod so the JSONL line endings match their frozen hashes. From the checkout, with the training dependencies installed, copy the December 7 artifacts into a new experiment directory on persistent storage:
+
+```bash
+root=/workspace/behavior-dev
+if [ ! -e "$root" ]; then
+  cp -a results/pilot-2026-12-07 "$root"
+fi
+pilot evaluate --root "$root" --split dev --role fit
+```
+
+The evaluation loads the saved fit adapters and writes their labels under `eval/dev/`. Completed evaluations are skipped when the command is repeated. Keep the new `FIT-*.json` files with the experiment artifacts. The following steps use only CPU and can also run locally once those results have been copied back:
+
+```bash
+pilot fit-behavior --root "$root" --output "$root/behavior-model.json"
+pilot screen --model "$root/behavior-model.json" --adapter "$root/adapters/A-11"
+pilot screen --model "$root/behavior-model.json" --adapter "$root/adapters/A-11" --size-only
+```
+
+The `A-11` commands check that saved weights can be scored. Use a fresh independent adapter bank for the final comparison. The model JSON records the selection and fit-bank diagnostics, including the behavior labels and scores for each candidate.
+
+See [the follow-up workflow](archive/FOLLOWUP.md) for the frozen fresh-seed comparison and paper audit.
